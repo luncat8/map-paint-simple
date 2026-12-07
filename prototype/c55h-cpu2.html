@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game Map Texture Brush</title>
+<style>
+  body { margin:0; font-family: system-ui, sans-serif; background:#1e1e1e; color:#eee;
+         display:flex; flex-direction:column; align-items:center; }
+  #toolbar { width:100%; box-sizing:border-box; padding:10px; background:#2d2d2d;
+             display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
+  .group { display:flex; gap:4px; align-items:center; }
+  .group span { font-size:12px; opacity:.7; margin-right:4px; }
+  button { padding:6px 10px; border:0; border-radius:4px; background:#4a4a4a; color:#fff; cursor:pointer; }
+  button:hover { background:#5c5c5c; }
+  button.active { background:#2a9d8f; }
+  #map { max-width:100%; height:auto; background:#000; cursor:crosshair; margin:12px;
+         box-shadow:0 0 12px #000; touch-action:none; }
+  #help { font-size:12px; opacity:.6; padding-bottom:10px; }
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <div class="group" id="texGroup">
+    <span>Texture</span>
+    <button data-tex="water">Water</button>
+    <button data-tex="sand">Sand</button>
+    <button data-tex="snow">Snow</button>
+    <button data-tex="forest">Forest Hills</button>
+    <button data-tex="meadow">Meadow</button>
+    <button data-tex="mountains">Mountains</button>
+  </div>
+  <div class="group" id="modeGroup">
+    <span>Mode</span>
+    <button data-mode="blend">Blend</button>
+    <button data-mode="spread">Spread</button>
+    <button data-mode="none">No blend</button>
+  </div>
+  <div class="group">
+    <span>Size</span>
+    <input type="range" id="size" min="8" max="150" value="40">
+    <span id="sizeVal">40</span>
+  </div>
+  <div class="group">
+    <button id="smoothBtn">Smooth borders</button>
+    <button id="shapeBtn">Smooth shape</button>
+    <button id="clearBtn">Clear</button>
+    <button id="saveBtn">Save PNG</button>
+  </div>
+</div>
+
+<canvas id="map" width="1024" height="640"></canvas>
+<div id="help">Keys: 1–6 textures · B / S / N modes · [ ] brush size · M smooth · H smooth shape · Ctrl+Z undo</div>
+
+<script>
+// ---------- Seeded periodic noise (tileable) ----------
+function hash(i, j, s) {
+  let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 982451653);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+function vnoise(x, y, p, s) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const fx = x - xi, fy = y - yi;
+  const x0 = ((xi % p) + p) % p, y0 = ((yi % p) + p) % p;
+  const x1 = (x0 + 1) % p, y1 = (y0 + 1) % p;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = hash(x0, y0, s), b = hash(x1, y0, s);
+  const c = hash(x0, y1, s), d = hash(x1, y1, s);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+function fbm(u, v, base, oct, s) {
+  let sum = 0, amp = 1, tot = 0;
+  for (let o = 0; o < oct; o++) {
+    const p = base << o;
+    sum += amp * vnoise(u * p, v * p, p, s + o * 17);
+    tot += amp; amp *= 0.5;
+  }
+  return sum / tot;
+}
+const clamp = (v) => Math.max(0, Math.min(255, v | 0));
+
+// ---------- Texture tiles ----------
+const TILE = 256;
+const TEX_LIST = ['water', 'sand', 'snow', 'forest', 'meadow', 'mountains'];
+const TEX_INDEX = Object.fromEntries(TEX_LIST.map((t, i) => [t, i]));
+
+function shade(tex, u, v, x, y) {
+  switch (tex) {
+    case 'water': {
+      const n = fbm(u, v, 4, 4, 1);
+      const wave = 0.5 + 0.5 * Math.sin(2 * Math.PI * (v * 8 + n * 2));
+      return [20 + 40 * n, 90 + 60 * n + 25 * wave, 170 + 60 * n + 25 * wave];
+    }
+    case 'sand': {
+      const n = fbm(u, v, 8, 3, 2);
+      const grain = hash(x, y, 5) * 22;
+      return [215 + 30 * n + grain, 190 + 25 * n + grain * 0.8, 130 + 20 * n + grain * 0.5];
+    }
+    case 'snow': {
+      const n = fbm(u, v, 4, 4, 3);
+      const shadow = n < 0.45 ? (0.45 - n) * 120 : 0;
+      return [240 + 10 * n - shadow, 244 + 8 * n - shadow, 252 - shadow * 0.6];
+    }
+    case 'forest': {
+      const n = fbm(u, v, 8, 3, 4);
+      const blob = 1 - Math.abs(2 * fbm(u, v, 4, 2, 7) - 1);
+      const canopy = blob * 40;
+      return [20 + 30 * n + canopy * 0.3, 70 + 60 * n + canopy, 30 + 20 * n + canopy * 0.2];
+    }
+    case 'meadow': {
+      const n = fbm(u, v, 8, 3, 5);
+      if (hash(x, y, 11) > 0.997) return [250, 230, 80];
+      return [90 + 40 * n, 170 + 50 * n, 60 + 25 * n];
+    }
+    case 'mountains': {
+      const n = fbm(u, v, 4, 5, 9);
+      const ridge = 1 - Math.abs(2 * n - 1);
+      if (ridge > 0.8) return [230, 230, 235];
+      return [110 + 80 * ridge, 100 + 70 * ridge, 90 + 60 * ridge];
+    }
+  }
+}
+
+const tiles = {};
+const tileData = [];
+for (const t of TEX_LIST) {
+  const c = document.createElement('canvas');
+  c.width = c.height = TILE;
+  const cx = c.getContext('2d');
+  const img = cx.createImageData(TILE, TILE);
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const [r, g, b] = shade(t, x / TILE, y / TILE, x, y);
+      const i = (y * TILE + x) * 4;
+      img.data[i] = clamp(r); img.data[i + 1] = clamp(g);
+      img.data[i + 2] = clamp(b); img.data[i + 3] = 255;
+    }
+  }
+  cx.putImageData(img, 0, 0);
+  tiles[t] = c;
+  tileData[TEX_INDEX[t]] = img.data;   // raw pixels for border blending
+}
+
+// ---------- Map & state ----------
+const W = 1024, H = 640;
+const canvas = document.getElementById('map');
+const ctx = canvas.getContext('2d');
+const maskCanvas = document.createElement('canvas');
+const mctx = maskCanvas.getContext('2d');
+
+const patterns = {};
+for (const t in tiles) patterns[t] = ctx.createPattern(tiles[t], 'repeat');
+
+// Biome id per pixel, used to know where borders are
+const ids = new Uint8Array(W * H);
+ids.fill(TEX_INDEX.meadow);
+
+let curTex = 'meadow', curMode = 'blend', radius = 40;
+const history = [];
+
+function setRadius(r) {
+  radius = r;
+  maskCanvas.width = maskCanvas.height = r * 2;
+  document.getElementById('sizeVal').textContent = r;
+  document.getElementById('size').value = r;
+}
+
+function setActive(groupId, attr, value) {
+  document.querySelectorAll(`#${groupId} button`).forEach(b =>
+    b.classList.toggle('active', b.dataset[attr] === value));
+}
+
+ctx.fillStyle = patterns.meadow;
+ctx.fillRect(0, 0, W, H);
+
+// Record which biome covers a circle
+function paintIds(x, y, r, id) {
+  const x0 = Math.max(0, Math.floor(x - r)), x1 = Math.min(W - 1, Math.ceil(x + r));
+  const y0 = Math.max(0, Math.floor(y - r)), y1 = Math.min(H - 1, Math.ceil(y + r));
+  const r2 = r * r;
+  for (let py = y0; py <= y1; py++) {
+    const dy = py - y, row = py * W;
+    for (let px = x0; px <= x1; px++) {
+      const dx = px - x;
+      if (dx * dx + dy * dy <= r2) ids[row + px] = id;
+    }
+  }
+}
+
+// ---------- Stamp functions ----------
+function stampNoBlend(x, y) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = patterns[curTex];
+  ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  ctx.restore();
+  paintIds(x, y, radius, TEX_INDEX[curTex]);
+}
+
+function stampBlend(x, y) {
+  const r = radius, d = r * 2;
+  mctx.setTransform(1, 0, 0, 1, 0, 0);
+  mctx.globalCompositeOperation = 'source-over';
+  mctx.clearRect(0, 0, d, d);
+  mctx.save();
+  mctx.translate(-(x - r), -(y - r));
+  mctx.fillStyle = patterns[curTex];
+  mctx.fillRect(x - r, y - r, d, d);
+  mctx.restore();
+  mctx.globalCompositeOperation = 'destination-in';
+  const g = mctx.createRadialGradient(r, r, r * 0.35, r, r, r);
+  g.addColorStop(0, 'rgba(0,0,0,1)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  mctx.fillStyle = g;
+  mctx.fillRect(0, 0, d, d);
+  ctx.drawImage(maskCanvas, x - r, y - r);
+  paintIds(x, y, r, TEX_INDEX[curTex]);
+}
+
+function stampSpread(x, y) {
+  const count = Math.max(6, Math.round(radius * 0.9));
+  ctx.save();
+  for (let i = 0; i < count; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const dist = radius * Math.sqrt(Math.random());
+    const cx = x + Math.cos(ang) * dist;
+    const cy = y + Math.sin(ang) * dist;
+    const s = radius * (0.15 + Math.random() * 0.25);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, s, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = patterns[curTex];
+    ctx.fillRect(cx - s, cy - s, s * 2, s * 2);
+    ctx.restore();
+    paintIds(cx, cy, s, TEX_INDEX[curTex]);
+  }
+  ctx.restore();
+}
+
+function stamp(x, y) {
+  if (curMode === 'none') stampNoBlend(x, y);
+  else if (curMode === 'spread') stampSpread(x, y);
+  else stampBlend(x, y);
+}
+
+// ---------- Smooth borders ----------
+// Separable box blur with clamped edges, using running sums
+function blurH(src, dst, R) {
+  for (let y = 0; y < H; y++) {
+    const o = y * W;
+    let sum = 0;
+    for (let x = -R; x <= R; x++) sum += src[o + Math.min(W - 1, Math.max(0, x))];
+    for (let x = 0; x < W; x++) {
+      dst[o + x] = sum / (2 * R + 1);
+      sum += src[o + Math.min(W - 1, x + R + 1)] - src[o + Math.max(0, x - R)];
+    }
+  }
+}
+function blurV(src, dst, R) {
+  for (let x = 0; x < W; x++) {
+    let sum = 0;
+    for (let y = -R; y <= R; y++) sum += src[Math.min(H - 1, Math.max(0, y)) * W + x];
+    for (let y = 0; y < H; y++) {
+      dst[y * W + x] = sum / (2 * R + 1);
+      sum += src[Math.min(H - 1, y + R + 1) * W + x] - src[Math.max(0, y - R) * W + x];
+    }
+  }
+}
+
+function smoothBorders(R = 14) {
+  snapshot();
+  const img = ctx.getImageData(0, 0, W, H);
+  const out = img.data;
+  const n = W * H;
+
+  // For each biome, a soft 0..1 weight field (blurred one-hot mask)
+  const weights = [];
+  const tmp = new Float32Array(n);
+  for (let t = 0; t < TEX_LIST.length; t++) {
+    const ind = new Float32Array(n);
+    for (let i = 0; i < n; i++) ind[i] = ids[i] === t ? 1 : 0;
+    const wgt = new Float32Array(n);
+    blurH(ind, tmp, R); blurV(tmp, wgt, R);   // pass 1
+    blurH(wgt, tmp, R); blurV(tmp, wgt, R);   // pass 2 -> smoother ramp
+    weights.push(wgt);
+  }
+
+  // Blend the real texture colors by these weights
+  for (let y = 0; y < H; y++) {
+    const ty = (y % TILE) * TILE;
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const tk = (ty + (x % TILE)) * 4;
+      let r = 0, g = 0, b = 0, sum = 0;
+      for (let t = 0; t < TEX_LIST.length; t++) {
+        const w = weights[t][i];
+        if (w < 0.0005) continue;
+        const d = tileData[t];
+        r += w * d[tk]; g += w * d[tk + 1]; b += w * d[tk + 2];
+        sum += w;
+      }
+      if (sum > 0) {
+        const o = i * 4;
+        out[o] = r / sum; out[o + 1] = g / sum; out[o + 2] = b / sum;
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+// Rounds jagged biome outlines using a majority filter. Hard edges, no color blending.
+function smoothShape(R = 4) {
+  snapshot();
+  const n = W * H;
+  const tmp = new Float32Array(n);
+  let best = new Float32Array(n).fill(-1);
+  const newIds = new Uint8Array(n);
+
+  for (let t = 0; t < TEX_LIST.length; t++) {
+    const ind = new Float32Array(n);
+    for (let i = 0; i < n; i++) ind[i] = ids[i] === t ? 1 : 0;
+    const wgt = new Float32Array(n);
+    blurH(ind, tmp, R); blurV(tmp, wgt, R);
+    for (let i = 0; i < n; i++) {
+      if (wgt[i] > best[i]) { best[i] = wgt[i]; newIds[i] = t; }
+    }
+  }
+
+  ids.set(newIds);
+
+  // Redraw with hard edges: copy each pixel straight from its biome's texture
+  const img = ctx.getImageData(0, 0, W, H);
+  const out = img.data;
+  for (let y = 0; y < H; y++) {
+    const ty = (y % TILE) * TILE;
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const src = tileData[ids[i]];
+      const tk = (ty + (x % TILE)) * 4;
+      const o = i * 4;
+      out[o] = src[tk]; out[o + 1] = src[tk + 1]; out[o + 2] = src[tk + 2]; out[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+// ---------- Input ----------
+let drawing = false, last = null;
+
+function pos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) * (canvas.width / rect.width),
+    y: (e.clientY - rect.top) * (canvas.height / rect.height)
+  };
+}
+
+function snapshot() {
+  history.push({ img: ctx.getImageData(0, 0, W, H), ids: ids.slice() });
+  if (history.length > 20) history.shift();
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  snapshot();
+  canvas.setPointerCapture(e.pointerId);
+  drawing = true;
+  last = pos(e);
+  stamp(last.x, last.y);
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!drawing) return;
+  const p = pos(e);
+  const dx = p.x - last.x, dy = p.y - last.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist === 0) return;
+  const step = Math.max(2, radius * 0.25);
+  const n = Math.floor(dist / step);
+  for (let i = 1; i <= n; i++) {
+    stamp(last.x + dx * (i * step / dist), last.y + dy * (i * step / dist));
+  }
+  if (n > 0) last = { x: last.x + dx * (n * step / dist), y: last.y + dy * (n * step / dist) };
+});
+
+window.addEventListener('pointerup', () => { drawing = false; });
+
+// ---------- Controls ----------
+document.querySelectorAll('#texGroup button').forEach(b => b.addEventListener('click', () => {
+  curTex = b.dataset.tex; setActive('texGroup', 'tex', curTex);
+}));
+document.querySelectorAll('#modeGroup button').forEach(b => b.addEventListener('click', () => {
+  curMode = b.dataset.mode; setActive('modeGroup', 'mode', curMode);
+}));
+document.getElementById('size').addEventListener('input', (e) => setRadius(+e.target.value));
+document.getElementById('smoothBtn').addEventListener('click', () => smoothBorders());
+document.getElementById('shapeBtn').addEventListener('click', () => smoothShape());
+
+document.getElementById('clearBtn').addEventListener('click', () => {
+  snapshot();
+  ctx.fillStyle = patterns.meadow;
+  ctx.fillRect(0, 0, W, H);
+  ids.fill(TEX_INDEX.meadow);
+});
+
+document.getElementById('saveBtn').addEventListener('click', () => {
+  canvas.toBlob((blob) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'map.png';
+    a.click();
+  });
+});
+
+function undo() {
+  if (!history.length) return;
+  const h = history.pop();
+  ctx.putImageData(h.img, 0, 0);
+  ids.set(h.ids);
+}
+
+const texKeys = { '1': 'water', '2': 'sand', '3': 'snow', '4': 'forest', '5': 'meadow', '6': 'mountains' };
+const modeKeys = { b: 'blend', s: 'spread', n: 'none' };
+
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (texKeys[e.key]) { curTex = texKeys[e.key]; setActive('texGroup', 'tex', curTex); }
+  else if (modeKeys[k]) { curMode = modeKeys[k]; setActive('modeGroup', 'mode', curMode); }
+  else if (k === 'm') smoothBorders();
+  else if (k === 'h') smoothShape();
+  else if (e.key === '[') setRadius(Math.max(8, radius - 4));
+  else if (e.key === ']') setRadius(Math.min(150, radius + 4));
+  else if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
+});
+
+setRadius(40);
+setActive('texGroup', 'tex', curTex);
+setActive('modeGroup', 'mode', curMode);
+</script>
+</body>
+</html>

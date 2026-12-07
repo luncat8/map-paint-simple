@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>map painter</title>
+<style>
+	html, body { margin: 0; height: 100%; background: #14171b; color: #d8dde3;
+		font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+	body { display: flex; }
+	#stage { position: relative; flex: 1; min-width: 0; }
+	#canv { display: block; width: 100%; height: 100%; cursor: crosshair; }
+	#cursor { position: absolute; left: 0; top: 0; width: 40px; height: 40px;
+		border: 1px solid rgba(255,255,255,.8); border-radius: 50%;
+		pointer-events: none; transform: translate(-50%, -50%); display: none; }
+	#panel { width: 288px; flex: none; overflow-y: auto; padding: 14px; box-sizing: border-box;
+		background: #1b1f25; border-left: 1px solid #2b313a; }
+	h1 { font-size: 12px; font-weight: 600; margin: 0 0 12px; letter-spacing: .1em;
+		text-transform: uppercase; color: #8fa0b3; }
+	.biomes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+	.biome { display: flex; flex-direction: column; gap: 4px; padding: 4px;
+		background: #232830; border: 1px solid #2f3742; color: inherit; font: inherit;
+		cursor: pointer; text-align: left; }
+	.biome img { width: 100%; height: 32px; object-fit: cover; display: block; }
+	.biome.on, .seg button.on { border-color: #6db3f2; }
+	.biome.on { box-shadow: inset 0 0 0 1px #6db3f2; color: #cfe4ff; }
+	.row { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+	.row > label { width: 46px; flex: none; color: #8fa0b3; }
+	.row input[type=range] { flex: 1; min-width: 0; }
+	.row > span { width: 32px; text-align: right; color: #aab7c6; }
+	.seg { display: flex; flex: 1; gap: 4px; }
+	.seg button, .acts button { flex: 1; padding: 5px 4px; background: #232830;
+		border: 1px solid #2f3742; color: inherit; font: inherit; cursor: pointer; }
+	.seg button.on { color: #cfe4ff; }
+	.acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 14px; }
+	.acts button.wide { grid-column: 1 / -1; }
+	.hint { margin-top: 12px; color: #6c7a8a; }
+</style>
+</head>
+<body>
+<div id="stage">
+	<canvas id="canv"></canvas>
+	<div id="cursor"></div>
+</div>
+<aside id="panel">
+	<h1>map painter</h1>
+	<div class="biomes" id="ui-biomes"></div>
+	<div class="row"><label>mode</label><div class="seg" id="ui-mode">
+		<button data-mode="blend">blend</button>
+		<button data-mode="spread">spread</button>
+		<button data-mode="hard">hard</button>
+	</div></div>
+	<div class="row"><label>brush</label><input id="ui-size" type="range" min="8" max="200" step="1" value="56"><span id="ui-size-v">56</span></div>
+	<div class="row"><label>flow</label><input id="ui-flow" type="range" min="5" max="100" step="1" value="40"><span id="ui-flow-v">40</span></div>
+	<div class="row"><label>relief</label><input id="ui-relief" type="range" min="0" max="100" step="1" value="55"><span id="ui-relief-v">55</span></div>
+	<div class="acts">
+		<button id="ui-smooth-borders">smooth borders</button>
+		<button id="ui-smooth-shape">smooth shape</button>
+		<button id="ui-fill">fill map</button>
+		<button id="ui-reset">reset</button>
+		<button id="ui-save" class="wide">save png</button>
+	</div>
+	<div class="hint">1-6 pick biome, drag paints</div>
+</aside>
+<script src="js/biomes.js"></script>
+<script src="js/paint.js"></script>
+<script src="js/view.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/input.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

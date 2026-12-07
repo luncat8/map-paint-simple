@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Map Texture Painter</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; display: flex; flex-direction: column;
+    background: #15171c; color: #ddd; font-family: system-ui, sans-serif;
+  }
+  #toolbar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    padding: 10px 14px; background: #1f2229; border-bottom: 1px solid #333;
+  }
+  #toolbar .group { display: flex; gap: 4px; align-items: center; }
+  #toolbar label { font-size: 12px; opacity: .8; margin-right: 4px; }
+  button {
+    background: #2b3038; color: #eee; border: 1px solid #444;
+    padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 13px;
+  }
+  button:hover { background: #3a414c; }
+  button.active { background: #4a8df0; border-color: #6aa6ff; color: #fff; }
+  input[type=range] { width: 120px; }
+  #stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+  canvas {
+    width: min(90vw, 85vh); height: min(90vw, 85vh);
+    border: 1px solid #333; cursor: crosshair; touch-action: none;
+    image-rendering: auto;
+  }
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <div class="group" id="textures"></div>
+  <div class="group">
+    <label for="size">Brush</label>
+    <input id="size" type="range" min="8" max="250" value="60">
+  </div>
+  <div class="group">
+    <label for="hard">Hardness</label>
+    <input id="hard" type="range" min="0" max="100" value="40">
+  </div>
+  <div class="group">
+    <label for="str">Strength</label>
+    <input id="str" type="range" min="1" max="100" value="25">
+  </div>
+  <div class="group">
+    <button id="clear">Clear</button>
+    <button id="export">Export PNG</button>
+  </div>
+</div>
+
+<div id="stage">
+  <canvas id="map"></canvas>
+</div>
+
+<script>
+const SIZE = 1024;
+const TEX = ['Water', 'Sand', 'Snow', 'Forest Hills', 'Meadow', 'Mountains'];
+
+const canvas = document.getElementById('map');
+canvas.width = canvas.height = SIZE;
+
+const gl = canvas.getContext('webgl2', {
+  preserveDrawingBuffer: true,
+  antialias: false
+});
+
+if (!gl) {
+  alert('WebGL2 is required for this tool.');
+  throw new Error('WebGL2 is not supported by this browser.');
+}
+
+/* ---------- Shader and texture helpers ---------- */
+
+function compileShader(type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const message = gl.getShaderInfoLog(shader);
+    gl.deleteShader(shader);
+    throw new Error(`Shader compilation failed: ${message}`);
+  }
+
+  return shader;
+}
+
+function program(vertexSource, fragmentSource) {
+  const vertexShader = compileShader(gl.VERTEX_SHADER, vertexSource);
+  const fragmentShader = compileShader(gl.FRAGMENT_SHADER, fragmentSource);
+  const prog = gl.createProgram();
+
+  gl.attachShader(prog, vertexShader);
+  gl.attachShader(prog, fragmentShader);
+  gl.linkProgram(prog);
+
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    const message = gl.getProgramInfoLog(prog);
+    gl.deleteProgram(prog);
+    gl.deleteShader(vertexShader);
+    gl.deleteShader(fragmentShader);
+    throw new Error(`Program linking failed: ${message}`);
+  }
+
+  gl.deleteShader(vertexShader);
+  gl.deleteShader(fragmentShader);
+  return prog;
+}
+
+function mkTex() {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.RGBA8,
+    SIZE,
+    SIZE,
+    0,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    null
+  );
+  return tex;
+}
+
+/* ---------- Shaders ---------- */
+
+const VS = `#version 300 es
+layout(location = 0) in vec2 aPos;
+out vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+// Writes six texture weights into two RGBA masks.
+const PAINT_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uA;
+uniform sampler2D uB;
+uniform vec2 uC;
+uniform float uR;
+uniform float uHard;
+uniform float uStr;
+uniform int uSel;
+layout(location = 0) out vec4 oA;
+layout(location = 1) out vec4 oB;
+
+float hsh(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float n2(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x),
+    mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+void main() {
+  float d = distance(vUv, uC) / uR;
+  float edge = (n2(vUv * 900.0) - 0.5) * 0.25;
+  float a = uStr * (1.0 - smoothstep(uHard, 1.0, d + edge));
+
+  vec4 pa = texture(uA, vUv);
+  vec4 pb = texture(uB, vUv);
+
+  vec4 ta = vec4(0.0);
+  vec4 tb = vec4(0.0);
+  for (int k = 0; k < 4; k++) {
+    ta[k] = (k == uSel) ? 1.0 : 0.0;
+    tb[k] = (k + 4 == uSel) ? 1.0 : 0.0;
+  }
+
+  oA = mix(pa, ta, a);
+  oB = mix(pb, tb, a);
+}
+`;
+
+const RENDER_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uA;
+uniform sampler2D uB;
+uniform vec2 uCur;
+uniform float uCurR;
+uniform float uShow;
+out vec4 o;
+
+float hsh(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// Periodic value noise; the result tiles seamlessly.
+float vn(vec2 p, float per) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hsh(mod(i, per));
+  float b = hsh(mod(i + vec2(1.0, 0.0), per));
+  float c = hsh(mod(i + vec2(0.0, 1.0), per));
+  float d = hsh(mod(i + vec2(1.0, 1.0), per));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p, float per, int oct) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 6; i++) {
+    if (i >= oct) break;
+    s += a * vn(p, per);
+    p *= 2.0;
+    per *= 2.0;
+    a *= 0.5;
+  }
+  return s;
+}
+
+// Each material returns an albedo colour and a height value.
+void shadeTex(int i, vec2 uv, out vec3 c, out float h) {
+  if (i == 0) {
+    float n = fbm(uv * 8.0, 8.0, 5);
+    float w = vn(uv * 64.0 + vec2(n * 2.0), 64.0);
+    h = -0.6 + n * 0.3;
+    c = mix(vec3(0.05, 0.22, 0.42), vec3(0.12, 0.45, 0.70), n)
+        + (w - 0.5) * vec3(0.05, 0.08, 0.10);
+  } else if (i == 1) {
+    float g = vn(uv * 256.0, 256.0);
+    float d = fbm(uv * 8.0, 8.0, 3);
+    h = g * 0.15 + d * 0.3;
+    c = mix(vec3(0.82, 0.72, 0.45), vec3(0.93, 0.85, 0.60), d)
+        * (0.92 + 0.08 * g);
+  } else if (i == 2) {
+    float d = fbm(uv * 6.0, 6.0, 5);
+    h = d * 0.5;
+    c = mix(
+      vec3(0.72, 0.80, 0.90),
+      vec3(0.97, 0.98, 1.00),
+      smoothstep(0.3, 0.7, d)
+    );
+  } else if (i == 3) {
+    float hl = fbm(uv * 4.0, 4.0, 4);
+    float can = vn(uv * 96.0, 96.0);
+    h = hl * 1.2 + can * 0.25;
+    c = mix(vec3(0.12, 0.32, 0.12), vec3(0.20, 0.45, 0.16), can);
+    c = mix(c, vec3(0.35, 0.50, 0.20), smoothstep(0.55, 0.8, hl) * 0.4);
+  } else if (i == 4) {
+    float d = fbm(uv * 12.0, 12.0, 4);
+    float f = vn(uv * 160.0, 160.0);
+    h = d * 0.25;
+    c = mix(vec3(0.38, 0.68, 0.22), vec3(0.50, 0.78, 0.30), d);
+    c = mix(c, vec3(0.98, 0.90, 0.35), step(0.93, f) * 0.9);
+  } else {
+    float r = 1.0 - abs(2.0 * fbm(uv * 4.0, 4.0, 6) - 1.0);
+    r = r * r;
+    h = r * 2.0;
+    vec3 rock = mix(
+      vec3(0.38, 0.36, 0.34),
+      vec3(0.60, 0.58, 0.55),
+      fbm(uv * 16.0, 16.0, 4)
+    );
+    c = mix(rock, vec3(0.96), smoothstep(1.1, 1.5, h));
+  }
+}
+
+vec3 albedo(vec2 uv, out float H) {
+  vec4 wa = texture(uA, uv);
+  vec4 wb = texture(uB, uv);
+  float w[6];
+  w[0] = wa.r;
+  w[1] = wa.g;
+  w[2] = wa.b;
+  w[3] = wa.a;
+  w[4] = wb.r;
+  w[5] = wb.g;
+
+  float s = 0.0;
+  for (int i = 0; i < 6; i++) {
+    w[i] = w[i] * w[i] * w[i];
+    s += w[i];
+  }
+
+  if (s < 1e-5) {
+    w[4] = 1.0;
+    s = 1.0;
+  }
+
+  vec3 col = vec3(0.0);
+  H = 0.0;
+
+  for (int i = 0; i < 6; i++) {
+    float k = w[i] / s;
+    if (k < 0.002) continue;
+    vec3 c;
+    float h;
+    shadeTex(i, uv, c, h);
+    col += c * k;
+    H += h * k;
+  }
+
+  return col;
+}
+
+void main() {
+  float H0;
+  vec3 c = albedo(vUv, H0);
+
+  const float e = 1.0 / 1024.0;
+  float hx, hy;
+  albedo(vUv + vec2(e, 0.0), hx);
+  albedo(vUv + vec2(0.0, e), hy);
+
+  vec3 n = normalize(vec3(
+    -(hx - H0) / e * 0.04,
+    -(hy - H0) / e * 0.04,
+    1.0
+  ));
+
+  vec3 L = normalize(vec3(-0.5, 0.6, 0.6));
+  float dif = max(dot(n, L), 0.0);
+  vec3 col = c * (0.45 + 0.7 * dif);
+
+  float dc = distance(vUv, uCur);
+  float ring = (1.0 - smoothstep(0.0, 0.0025, abs(dc - uCurR))) * uShow;
+  col = mix(col, vec3(1.0), ring * 0.85);
+
+  o = vec4(col, 1.0);
+}`;
+
+/* ---------- Programs and geometry ---------- */
+
+const pPaint = program(VS, PAINT_FS);
+const pRender = program(VS, RENDER_FS);
+
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+
+const vbo = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.bufferData(
+  gl.ARRAY_BUFFER,
+  new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+  gl.STATIC_DRAW
+);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+/* ---------- Ping-pong masks with MRT framebuffers ---------- */
+
+const maskA = [mkTex(), mkTex()];
+const maskB = [mkTex(), mkTex()];
+
+const fbo = [0, 1].map(k => {
+  const framebuffer = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  gl.framebufferTexture2D(
+    gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, maskA[k], 0
+  );
+  gl.framebufferTexture2D(
+    gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, maskB[k], 0
+  );
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+    throw new Error('Framebuffer is incomplete.');
+  }
+
+  return framebuffer;
+});
+
+gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+let cur = 0;
+
+function loc(p, name) {
+  return gl.getUniformLocation(p, name);
+}
+
+function bindMasks(k, p) {
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, maskA[k]);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, maskB[k]);
+  gl.uniform1i(loc(p, 'uA'), 0);
+  gl.uniform1i(loc(p, 'uB'), 1);
+}
+
+function clearAll() {
+  for (const framebuffer of fbo) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+    gl.clearBufferfv(gl.COLOR, 1, [1, 0, 0, 0]);
+  }
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  cur = 0;
+  requestRender();
+}
+
+/* ---------- Painting ---------- */
+
+let sel = 4;
+let radius = 60 / SIZE;
+let hard = 0.4;
+let strength = 0.25;
+let drawing = false;
+let last = null;
+let hover = null;
+
+function stamp(x, y) {
+  const src = cur;
+  const dst = 1 - cur;
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[dst]);
+  gl.viewport(0, 0, SIZE, SIZE);
+  gl.useProgram(pPaint);
+  bindMasks(src, pPaint);
+  gl.uniform2f(loc(pPaint, 'uC'), x, y);
+  gl.uniform1f(loc(pPaint, 'uR'), radius);
+  gl.uniform1f(loc(pPaint, 'uHard'), hard);
+  gl.uniform1f(loc(pPaint, 'uStr'), strength);
+  gl.uniform1i(loc(pPaint, 'uSel'), sel);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  cur = dst;
+}
+
+function strokeTo(p) {
+  const dist = Math.hypot(p[0] - last[0], p[1] - last[1]);
+  const steps = Math.max(1, Math.ceil(dist / (radius * 0.15)));
+
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    stamp(
+      last[0] + (p[0] - last[0]) * t,
+      last[1] + (p[1] - last[1]) * t
+    );
+  }
+
+  last = p;
+}
+
+/* ---------- Rendering ---------- */
+
+let queued = false;
+
+function requestRender() {
+  if (queued) return;
+  queued = true;
+
+  requestAnimationFrame(() => {
+    queued = false;
+    render();
+  });
+}
+
+function render() {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, SIZE, SIZE);
+  gl.useProgram(pRender);
+  bindMasks(cur, pRender);
+  gl.uniform2f(loc(pRender, 'uCur'), hover ? hover[0] : -10, hover ? hover[1] : -10);
+  gl.uniform1f(loc(pRender, 'uCurR'), radius);
+  gl.uniform1f(loc(pRender, 'uShow'), hover ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+/* ---------- UI and input ---------- */
+
+const texBox = document.getElementById('textures');
+
+TEX.forEach((name, i) => {
+  const button = document.createElement('button');
+  button.textContent = name;
+
+  if (i === sel) button.classList.add('active');
+
+  button.onclick = () => {
+    sel = i;
+    texBox.querySelectorAll('button').forEach(item => item.classList.remove('active'));
+    button.classList.add('active');
+  };
+
+  texBox.appendChild(button);
+});
+
+document.getElementById('size').oninput = e => {
+  radius = Number(e.target.value) / SIZE;
+};
+
+document.getElementById('hard').oninput = e => {
+  hard = Number(e.target.value) / 100;
+};
+
+document.getElementById('str').oninput = e => {
+  strength = Number(e.target.value) / 100;
+};
+
+document.getElementById('clear').onclick = clearAll;
+
+document.getElementById('export').onclick = () => {
+  render();
+  const link = document.createElement('a');
+  link.download = 'game-map.png';
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+};
+
+function toUV(e) {
+  const rect = canvas.getBoundingClientRect();
+  return [
+    (e.clientX - rect.left) / rect.width,
+    1 - (e.clientY - rect.top) / rect.height
+  ];
+}
+
+canvas.addEventListener('pointerdown', e => {
+  drawing = true;
+  canvas.setPointerCapture(e.pointerId);
+  last = toUV(e);
+  stamp(last[0], last[1]);
+  requestRender();
+});
+
+canvas.addEventListener('pointermove', e => {
+  hover = toUV(e);
+  if (drawing) strokeTo(hover);
+  requestRender();
+});
+
+const endStroke = () => {
+  drawing = false;
+  last = null;
+};
+
+canvas.addEventListener('pointerup', endStroke);
+canvas.addEventListener('pointercancel', endStroke);
+
+canvas.addEventListener('pointerleave', () => {
+  if (!drawing) hover = null;
+  requestRender();
+});
+
+clearAll();
+</script>
+</body>
+</html>

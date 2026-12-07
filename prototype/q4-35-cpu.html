@@ -1,0 +1,152 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Biome map painter</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#14161a;color:#ddd;margin:12px}
+#bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+button{background:#262a33;color:#ddd;border:1px solid #444;border-radius:6px;padding:6px 10px;cursor:pointer}
+button.on{background:#3b6ea5;border-color:#5b9bd5}
+label{font-size:12px;white-space:nowrap}
+input[type=range]{width:90px;vertical-align:middle}
+#c{display:block;border:1px solid #555;cursor:crosshair;touch-action:none;max-width:100%}
+#status{font-size:12px;color:#9ab;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<canvas id="c" width="900" height="560"></canvas>
+<div id="status"></div>
+<script>
+(function(){
+"use strict";
+const CV=document.getElementById('c'),W=CV.width,H=CV.height,ctx=CV.getContext('2d');
+const T=256,EMPTY=[64,68,76];
+const B=[["🌊 Water",[35,95,175],30],["🏖 Sand",[220,198,138],16],["❄ Snow",[232,238,244],8],
+["🌲 Forest hills",[48,105,58],32],["🌿 Meadow",[108,168,70],22],["⛰ Mountains",[128,122,116],48]];
+
+/* seamless procedural textures */
+const TEX=B.map(b=>{
+ const c=b[1],amp=b[2],d=new Uint8ClampedArray(T*T*3),wv=[];
+ for(let k=0;k<30;k++)wv.push([1+(Math.random()*14|0),1+(Math.random()*14|0),Math.random()*6.2832,1/(k+1)]);
+ let sa=0;for(const w of wv)sa+=w[3];
+ for(let y=0;y<T;y++)for(let x=0;x<T;x++){
+  let n=0;for(const w of wv)n+=w[3]*Math.sin(6.2832*(w[0]*x+w[1]*y)/T+w[2]);
+  const t=1+(n/sa)*amp/60,i=(y*T+x)*3;
+  d[i]=c[0]*t;d[i+1]=c[1]*t;d[i+2]=c[2]*t;
+ }
+ return d;
+});
+
+const M=B.map(()=>new Float32Array(W*H));
+const img=ctx.createImageData(W,H);
+
+function composite(x0,y0,x1,y1){
+ x0=Math.max(0,x0|0);y0=Math.max(0,y0|0);x1=Math.min(W-1,x1|0);y1=Math.min(H-1,y1|0);
+ const D=img.data;
+ for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+  const i=y*W+x;let sw=0,r=0,g=0,bl=0;
+  for(let b=0;b<6;b++){
+   const m=M[b][i]/255;if(m<.01)continue;
+   let w=m*m;w*=w;
+   const t=TEX[b],j=((y&T)*T+(x&T))*3;
+   sw+=w;r+=w*t[j];g+=w*t[j+1];bl+=w*t[j+2];
+  }
+  const p=i*4;
+  if(sw<.02){D[p]=EMPTY[0];D[p+1]=EMPTY[1];D[p+2]=EMPTY[2];}
+  else{D[p]=r/sw;D[p+1]=g/sw;D[p+2]=bl/sw;}
+  D[p+3]=255;
+ }
+ ctx.putImageData(img,0,0,x0,y0,x1-x0+1,y1-y0+1);
+}
+
+/* brush */
+let bi=0,size=64,hard=.5,strength=.5;
+function stamp(cx,cy){
+ const r=size,ir=hard*r,add=strength*255,m=M[bi];
+ const y0=Math.max(0,Math.ceil(cy-r)),y1=Math.min(H-1,Math.floor(cy+r));
+ const x0=Math.max(0,Math.ceil(cx-r)),x1=Math.min(W-1,Math.floor(cx+r));
+ for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+  const dx=x-cx,dy=y-cy,d2=dx*dx+dy*dy;if(d2>r*r)continue;
+  let f=1;const d=Math.sqrt(d2);
+  if(d>ir){const t=(d-ir)/((1-hard)*r+1e-6);f=1-t*t*(3-2*t);}
+  const i=y*W+x;m[i]=Math.min(255,m[i]+f*add);
+ }
+}
+function line(x0,y0,x1,y1){
+ const step=Math.max(1,size/4),n=Math.max(1,Math.ceil(Math.hypot(x1-x0,y1-y0)/step));
+ for(let k=0;k<=n;k++)stamp(x0+(x1-x0)*k/n,y0+(y1-y0)*k/n);
+ composite(Math.min(x0,x1)-size-1,Math.min(y0,y1)-size-1,Math.max(x0,x1)+size+1,Math.max(y0,y1)+size+1);
+}
+
+/* input */
+let drawing=false,lx=0,ly=0;
+function pos(e){const r=CV.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height];}
+function down(e){
+ e.preventDefault();drawing=true;
+ const p=pos(e);lx=p[0];ly=p[1];
+ stamp(lx,ly);composite(lx-size-1,ly-size-1,lx+size+1,ly+size+1);
+ try{CV.setPointerCapture(e.pointerId);}catch(_){}
+}
+function move(e){if(!drawing)return;const p=pos(e);line(lx,ly,p[0],p[1]);lx=p[0];ly=p[1];}
+function up(){drawing=false;}
+CV.addEventListener('pointerdown',down);
+window.addEventListener('pointermove',move);
+window.addEventListener('pointerup',up);
+CV.addEventListener('pointercancel',up);
+if(!window.PointerEvent){
+ CV.addEventListener('mousedown',down);
+ window.addEventListener('mousemove',move);
+ window.addEventListener('mouseup',up);
+}
+
+/* smooth borders: box-blur masks, composite re-blends */
+function blurPass(a,r,horizontal){
+ const tmp=new Float32Array(a.length),n=2*r+1;
+ if(horizontal){
+  for(let y=0;y<H;y++){const o=y*W;
+   for(let x=0;x<W;x++){let s=0;
+    for(let k=-r;k<=r;k++)s+=a[o+(x+k<0?0:x+k>=W?W-1:x+k)];
+    tmp[o+x]=s/n;}}
+ }else{
+  for(let x=0;x<W;x++)
+   for(let y=0;y<H;y++){let s=0;
+    for(let k=-r;k<=r;k++)s+=a[(y+k<0?0:y+k>=H?H-1:y+k)*W+x];
+    tmp[y*W+x]=s/n;}
+ }
+ a.set(tmp);
+}
+function smooth(){for(const m of M){blurPass(m,6,true);blurPass(m,6,false);}composite(0,0,W-1,H-1);}
+
+/* UI */
+const bar=document.getElementById('bar'),statusEl=document.getElementById('status');
+const matBtns=B.map((b,i)=>{
+ const btn=document.createElement('button');btn.textContent=b[0];
+ btn.onclick=()=>{bi=i;matBtns.forEach((x,j)=>x.classList.toggle('on',j===i));showStatus();};
+ bar.appendChild(btn);return btn;
+});
+matBtns[0].classList.add('on');
+function showStatus(){statusEl.textContent='Active: '+B[bi][0]+' · size '+Math.round(size)+' · hardness '+hard.toFixed(2)+' · strength '+strength.toFixed(2);}
+function slider(label,val,cb){
+ const lb=document.createElement('label');lb.textContent=label+' ';
+ const s=document.createElement('input');s.type='range';s.min=0;s.max=1;s.step=.01;s.value=val;
+ s.oninput=()=>{cb(parseFloat(s.value));showStatus();};
+ lb.appendChild(s);bar.appendChild(lb);
+}
+slider('size',.4,v=>size=8+v*140);
+slider('hardness',.5,v=>hard=v);
+slider('strength',.5,v=>strength=.05+v*.95);
+
+const sm=document.createElement('button');sm.textContent='🌀 Smooth borders';sm.onclick=smooth;bar.appendChild(sm);
+const cl=document.createElement('button');cl.textContent='🗑 Clear';
+cl.onclick=()=>{for(const m of M)m.fill(0);composite(0,0,W-1,H-1);};bar.appendChild(cl);
+const ex=document.createElement('button');ex.textContent='💾 PNG';
+ex.onclick=()=>{const a=document.createElement('a');a.download='map.png';a.href=CV.toDataURL('image/png');a.click();};bar.appendChild(ex);
+
+composite(0,0,W-1,H-1);
+showStatus();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Procedural Map Painter</title>
+<style>
+  html,body{margin:0;height:100%;background:#111;overflow:hidden;font-family:system-ui,sans-serif}
+  #bar{position:fixed;top:0;left:0;right:0;display:flex;gap:8px;align-items:center;
+       padding:8px;background:#1a1d24ee;color:#cfd6e4;z-index:5;flex-wrap:wrap}
+  button.mat{border:2px solid transparent;border-radius:8px;padding:6px 10px;cursor:pointer;
+       background:#262b36;color:#cfd6e4;font-size:14px}
+  button.mat.active{border-color:#5ac8fa;background:#31384a}
+  button.act{background:#2a3140;border:1px solid #3a4356;color:#cfd6e4;border-radius:8px;
+       padding:6px 10px;cursor:pointer}
+  label{font-size:12px;display:flex;align-items:center;gap:6px}
+  #c{display:block;width:100vw;height:100vh;touch-action:none}
+  #hint{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+       color:#8b93a7;font-size:20px;pointer-events:none;z-index:4;transition:opacity 1s}
+  #err{position:fixed;bottom:0;left:0;right:0;background:#5a1a1a;color:#ffb4b4;
+       font:12px monospace;padding:8px;white-space:pre-wrap;display:none;z-index:9}
+  #ring{position:fixed;border:1.5px solid #ffffffcc;border-radius:50%;pointer-events:none;
+       z-index:3;display:none;box-sizing:border-box}
+</style>
+</head>
+<body>
+<div id="bar">
+  <button class="mat active" data-m="0">🌊 Water</button>
+  <button class="mat" data-m="1">🏖 Sand</button>
+  <button class="mat" data-m="2">❄ Snow</button>
+  <button class="mat" data-m="3">🌲 Forest hills</button>
+  <button class="mat" data-m="4">🌿 Meadow</button>
+  <button class="mat" data-m="5">⛰ Mountains</button>
+  <label>size <input id="size" type="range" min="8" max="200" value="60"></label>
+  <label>soft <input id="soft" type="range" min="1" max="99" value="70"></label>
+  <button class="act" id="clear">🗑 Clear</button>
+  <button class="act" id="save">💾 PNG</button>
+</div>
+<div id="hint">Pick a material and paint 🖌</div>
+<div id="ring"></div>
+<div id="err"></div>
+<canvas id="c"></canvas>
+
+<script>
+function fail(msg){ const e=document.getElementById('err'); e.style.display='block'; e.textContent+=msg+'\n'; }
+window.onerror=(m)=>fail('JS: '+m);
+
+try{
+const canvas=document.getElementById('c');
+const gl=canvas.getContext('webgl2',{antialias:false});
+if(!gl){fail('WebGL2 not supported by this browser.');throw new Error('no webgl2');}
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();fail('WebGL context lost');});
+const extF=gl.getExtension('EXT_color_buffer_float');
+
+function prog(vs,fs){
+  const c=(t,s)=>{const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));return sh;};
+  const p=gl.createProgram();
+  gl.attachShader(p,c(gl.VERTEX_SHADER,vs)); gl.attachShader(p,c(gl.FRAGMENT_SHADER,fs));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+// ---------- paint pass ----------
+const paintP=prog(`#version 300 es
+in vec2 aC; out vec2 vL;
+uniform vec2 uCenter,uRes; uniform float uRadius;
+void main(){ vL=aC*2.-1.;
+  vec2 px=uCenter+vL*uRadius;
+  gl_Position=vec4(px.x/uRes.x*2.-1., 1.-2.*px.y/uRes.y, 0,1);}`,
+`#version 300 es
+precision highp float;
+in vec2 vL; out vec4 o;
+uniform float uSoft; uniform vec4 uMask;
+void main(){
+  float d=length(vL);
+  float f=1.-smoothstep(1.-uSoft,1.,d);
+  if(f<=0.) discard;
+  o=uMask*f;
+}`);
+
+// ---------- render pass ----------
+const drawP=prog(`#version 300 es
+in vec2 aPos; out vec2 vUv;
+void main(){ vUv=aPos*.5+.5; gl_Position=vec4(aPos,0,1);}`,
+`#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 outC;
+uniform sampler2D uW1,uW2;
+uniform vec2 uRes; uniform float uTime;
+
+float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+             mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*noise(p);p*=2.03;a*=.5;}return s;}
+float ridged(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*(1.-abs(noise(p)*2.-1.));p*=2.1;a*=.5;}return s;}
+
+// height fields: land only (1 sand, 2 snow, 3 forest, 4 meadow, 5 mountains)
+float matH(int id, vec2 p){
+  if(id==1) return fbm(p*5.)*.18;
+  if(id==2) return fbm(p*3.)*.22;
+  if(id==3) return fbm(p*2.)*.5 + smoothstep(.45,.65,fbm(p*6.))*.5;
+  if(id==4) return fbm(p*4.)*.25;
+  return ridged(p*2.2);
+}
+vec3 matCol(int id, vec2 p){
+  if(id==1){
+    vec3 c=mix(vec3(.85,.76,.52),vec3(.95,.88,.68),fbm(p*3.));
+    return c+(hash(floor(p*24.))-.5)*.07;}
+  if(id==2) return mix(vec3(.9,.93,.99),vec3(1.),fbm(p*3.5));
+  if(id==3){
+    float trees=smoothstep(.45,.7,fbm(p*2.2));
+    vec3 c=mix(vec3(.16,.38,.13),vec3(.04,.17,.06),trees);
+    return c*(.85+.3*fbm(p*7.));}
+  if(id==4){
+    vec3 c=mix(vec3(.33,.55,.19),vec3(.52,.68,.28),fbm(p*3.));
+    float fl=step(.988,hash(floor(p*13.)));
+    return mix(c,vec3(.95,.8,.25),fl*.8);}
+  float r=ridged(p*2.2);
+  vec3 rock=mix(vec3(.32,.29,.27),vec3(.6,.58,.56),r);
+  return mix(rock,vec3(.94),smoothstep(.62,.85,r));
+}
+float landH(vec2 uv){
+  vec4 a=texture(uW1,uv), b=texture(uW2,uv);
+  float s=a.g+a.b+b.r+b.g+b.b;
+  if(s<1e-4) return 0.;
+  return (a.g*matH(1,uv)+a.b*matH(2,uv)+b.r*matH(3,uv)+b.g*matH(4,uv)+b.b*matH(5,uv))/s;
+}
+
+void main(){
+  vec2 p=gl_FragCoord.xy/uRes.y*4.;
+  vec4 a=max(texture(uW1,vUv),vec4(0.));
+  vec4 b=max(texture(uW2,vUv),vec4(0.));
+  float water=a.r;
+  float land =a.g+a.b+b.r+b.g+b.b;
+
+  if(water<1e-3 && land<1e-3){           // empty: subtle grid
+    vec2 g=fract(gl_FragCoord.xy/28.);
+    float line=min(1.,step(.965,g.x)+step(.965,g.y));
+    outC=vec4(mix(vec3(.10,.11,.14),vec3(.16,.17,.22),line),1.);
+    return;}
+
+  // HARD water mask — no cross-fade into land
+  float wm=smoothstep(.46,.54,water);
+
+  // ---- water (flat + animated sparkle + foam at coast) ----
+  float n=fbm(p*2.+vec2(uTime*.2,-uTime*.13));
+  vec3 wcol=mix(vec3(.04,.22,.42),vec3(.15,.5,.66),n);
+  wcol+=pow(noise(p*10.+uTime*.5),10.)*.4;
+  float band=1.-smoothstep(.5,.8,water);          // shallow band near coast
+  float fn=fbm(p*6.+vec2(uTime*.35,-uTime*.25));
+  float foam=clamp(band*(.4+.6*fn),0.,1.);
+  wcol=mix(wcol,vec3(.93,.96,.98),foam*.85);
+
+  // ---- land ----
+  vec3 col=vec3(0);
+  if(land>1e-3){
+    vec3 lcol=vec3(0);
+    lcol+=a.g*matCol(1,p)+a.b*matCol(2,p);
+    lcol+=b.r*matCol(3,p)+b.g*matCol(4,p)+b.b*matCol(5,p);
+    lcol/=land;
+    float h0=landH(vUv);
+    float hx=landH(vUv+vec2(.012,0));
+    float hy=landH(vUv+vec2(0,.012));
+    vec3 nrm=normalize(vec3((h0-hx)*6.,(h0-hy)*6.,.09));
+    float lit=clamp(dot(nrm,normalize(vec3(-.5,.6,.75))),0.,1.);
+    col=lcol*(.55+.7*lit);
+  }
+
+  col=mix(col,wcol,wm);
+  outC=vec4(pow(col,vec3(.9)),1.);
+}`);
+
+// ---------- cached uniforms ----------
+const PU={center:gl.getUniformLocation(paintP,'uCenter'),res:gl.getUniformLocation(paintP,'uRes'),
+  radius:gl.getUniformLocation(paintP,'uRadius'),soft:gl.getUniformLocation(paintP,'uSoft'),
+  mask:gl.getUniformLocation(paintP,'uMask')};
+const DU={w1:gl.getUniformLocation(drawP,'uW1'),w2:gl.getUniformLocation(drawP,'uW2'),
+  res:gl.getUniformLocation(drawP,'uRes'),time:gl.getUniformLocation(drawP,'uTime')};
+
+// ---------- VAOs ----------
+function makeVAO(program,buffer,data,attrName){
+  const v=gl.createVertexArray(); gl.bindVertexArray(v);
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(program,attrName);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  gl.bindVertexArray(null); return v;
+}
+const vaoPaint=makeVAO(paintP,gl.createBuffer(),new Float32Array([0,0,1,0,0,1,1,1]),'aC');
+const vaoDraw =makeVAO(drawP, gl.createBuffer(),new Float32Array([-1,-1,3,-1,-1,3]),'aPos');
+
+// ---------- weight textures ----------
+const IFS=extF?gl.RGBA16F:gl.RGBA8, FTP=extF?gl.HALF_FLOAT:gl.UNSIGNED_BYTE;
+function makeTex(){
+  const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,IFS,canvas.width,canvas.height,0,gl.RGBA,FTP,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  return t;
+}
+let w1,w2,fbo;
+function resize(){
+  const dpr=Math.min(devicePixelRatio||1,2);
+  canvas.width=Math.max(1,innerWidth*dpr|0); canvas.height=Math.max(1,innerHeight*dpr|0);
+  w1=makeTex(); w2=makeTex();
+  fbo=gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,w1,0);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)
+    fail('Framebuffer incomplete (float textures unsupported?)');
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+}
+
+// ---------- painting ----------
+let material=0,drawing=false,last=[0,0];
+const uiSize=document.getElementById('size'),uiSoft=document.getElementById('soft');
+const ring=document.getElementById('ring');
+document.querySelectorAll('.mat').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.mat').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active'); material=+b.dataset.m;
+});
+addEventListener('keydown',e=>{const i='123456'.indexOf(e.key);
+  if(i>=0)document.querySelectorAll('.mat')[i].click();});
+
+function moveRing(e){
+  const s=+uiSize.value;
+  ring.style.display='block';
+  ring.style.width=ring.style.height=(s*2)+'px';
+  ring.style.left=(e.clientX-s)+'px';
+  ring.style.top=(e.clientY-s)+'px';
+}
+canvas.addEventListener('pointerenter',moveRing);
+canvas.addEventListener('pointerleave',()=>ring.style.display='none');
+
+const maskArr=new Float32Array(4);
+function stamp(x,y){
+  const dpr=devicePixelRatio||1;
+  gl.useProgram(paintP);
+  gl.bindVertexArray(vaoPaint);
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.uniform2f(PU.center,x,y);
+  gl.uniform2f(PU.res,canvas.width,canvas.height);
+  gl.uniform1f(PU.radius,+uiSize.value*dpr);
+  gl.uniform1f(PU.soft,uiSoft.value/100);
+  gl.enable(gl.BLEND);
+
+  // one stamp = optional MAX (raise) + REVERSE_SUBTRACT (erase) passes
+  function draw(tex,eq,mask){
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+    gl.blendEquation(eq); gl.blendFunc(gl.ONE,gl.ONE);
+    gl.uniform4fv(PU.mask,mask);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  }
+
+  maskArr.fill(0); maskArr[material%3]=1;
+  if(material===0){
+    // WATER: raise water weight, erase every land channel under the brush
+    draw(w1,gl.MAX,maskArr);                       // w1.r
+    maskArr.fill(0); maskArr[1]=1; maskArr[2]=1;
+    draw(w1,gl.FUNC_REVERSE_SUBTRACT,maskArr);    // w1.g,b
+    maskArr.fill(1);
+    draw(w2,gl.FUNC_REVERSE_SUBTRACT,maskArr);    // w2.rgb
+  }else{
+    // LAND: raise its weight, erase water under the brush
+    draw(material<3?w1:w2,gl.MAX,maskArr);
+    maskArr.fill(0); maskArr[0]=1;
+    draw(w1,gl.FUNC_REVERSE_SUBTRACT,maskArr);    // w1.r
+  }
+}
+function strokeTo(x,y){
+  const dpr=devicePixelRatio||1;
+  const step=Math.max(2,+uiSize.value*.25*dpr);
+  const dx=x-last[0],dy=y-last[1],d=Math.hypot(dx,dy),n=Math.max(1,Math.ceil(d/step));
+  for(let i=1;i<=n;i++) stamp(last[0]+dx*i/n,last[1]+dy*i/n);
+  last=[x,y];
+}
+canvas.addEventListener('pointerdown',e=>{
+  drawing=true; canvas.setPointerCapture(e.pointerId);
+  document.getElementById('hint').style.opacity=0;
+  const dpr=devicePixelRatio||1;
+  last=[e.clientX*dpr,e.clientY*dpr];
+  stamp(...last); render();
+});
+canvas.addEventListener('pointermove',e=>{
+  moveRing(e);
+  if(!drawing)return;
+  const dpr=devicePixelRatio||1;
+  strokeTo(e.clientX*dpr,e.clientY*dpr); render();
+});
+addEventListener('pointerup',()=>drawing=false);
+
+document.getElementById('clear').onclick=()=>{
+  for(const t of [w1,w2]){gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texImage2D(gl.TEXTURE_2D,0,IFS,canvas.width,canvas.height,0,gl.RGBA,FTP,null);}
+  render();};
+document.getElementById('save').onclick=()=>{render();
+  canvas.toBlob(b=>{const a=document.createElement('a');
+    a.href=URL.createObjectURL(b);a.download='map.png';a.click();});};
+
+// ---------- render ----------
+function render(){
+  gl.disable(gl.BLEND);
+  gl.useProgram(drawP);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,w1);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,w2);
+  gl.uniform1i(DU.w1,0); gl.uniform1i(DU.w2,1);
+  gl.uniform2f(DU.res,canvas.width,canvas.height);
+  gl.uniform1f(DU.time,performance.now()/1000);
+  gl.bindVertexArray(vaoDraw);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+addEventListener('resize',()=>{resize();render();});
+resize();
+(function loop(){ if(!drawing) render(); requestAnimationFrame(loop); })();
+}catch(e){ fail('Init error: '+e.message); }
+</script>
+</body>
+</html>
