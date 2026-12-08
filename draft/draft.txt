@@ -3,8 +3,13 @@ html js
 game map draw instrument:
 
 
-choose texture: water | sand | snow | forest hills | meadow | mountains
-decide should it draw only texture or heightmap texture + texture
+choose preset (contain texture + heightmap): water | sand | snow | forest hills | meadow | mountains
+
+draw (by default both)
+[x] texture : 
+[x] heightmap texture
+
+can load textures from file
 
 
 blend | spread | no blend
@@ -15,7 +20,7 @@ brush draw seamless texture.
 buttons
 - smooth biome borders
 - smooth shape without blend/blue
-
+- smooth heightmap
 
 think how better
 use shader or some advanced technique or draw from single texture (as transparency mask to show it) or something else
