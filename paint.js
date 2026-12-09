@@ -269,6 +269,12 @@ function paintCreate(width, height, biomes) {
 		},
 		canUndo: function () { return undoHistory.length > 0; },
 		canRedo: function () { return redoHistory.length > 0; },
+		clearHistory: function () {
+			undoHistory.length = 0;
+			redoHistory.length = 0;
+			pending = null;
+			notifyHistory();
+		},
 		setBrushSize: function (value) {
 			const next = Math.max(PAINT_SIZE_MIN, Math.min(PAINT_SIZE_MAX, Math.round(value)));
 			if (next === brush.size) return;

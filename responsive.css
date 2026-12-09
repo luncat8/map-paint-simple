@@ -121,7 +121,8 @@
 		gap: 7px;
 	}
 
-	.history-actions {
+	.history-actions,
+	.project-actions {
 		gap: 0;
 		padding-right: 6px;
 	}

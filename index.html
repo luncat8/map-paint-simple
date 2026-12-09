@@ -26,16 +26,25 @@
 			<strong>Untitled island</strong>
 			<span class="project-size">960 <b>×</b> 640</span>
 		</div>
-		<div class="topbar-actions">
-			<div class="history-actions" role="group" aria-label="History">
-				<button id="undoButton" class="history-button" type="button" aria-label="Undo" title="Undo (Ctrl/⌘ Z)" disabled>
-					<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.2 6.5 3.8 9.7l3.4 3.1M4.2 9.7h6.2a5 5 0 0 1 5 5"/></svg><span>Undo</span>
-				</button>
-				<button id="redoButton" class="history-button" type="button" aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)" disabled>
-					<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.8 6.5 3.4 3.2-3.4 3.1m3-3.1H9.6a5 5 0 0 0-5 5"/></svg><span>Redo</span>
-				</button>
-			</div>
-			<button id="exportButton" class="export-button" type="button">
+			<div class="topbar-actions">
+				<div class="history-actions" role="group" aria-label="History">
+					<button id="undoButton" class="history-button" type="button" aria-label="Undo" title="Undo (Ctrl/⌘ Z)" disabled>
+						<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.2 6.5 3.8 9.7l3.4 3.1M4.2 9.7h6.2a5 5 0 0 1 5 5"/></svg><span>Undo</span>
+					</button>
+					<button id="redoButton" class="history-button" type="button" aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)" disabled>
+						<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.8 6.5 3.4 3.2-3.4 3.1m3-3.1H9.6a5 5 0 0 0-5 5"/></svg><span>Redo</span>
+					</button>
+				</div>
+				<div class="project-actions" role="group" aria-label="Project">
+					<button id="openProjectButton" class="history-button" type="button" title="Open project (Ctrl/⌘ O)">
+						<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.6 6.4a1.4 1.4 0 0 1 1.4-1.4h3.1l1.7 2.1h5.2a1.4 1.4 0 0 1 1.4 1.4v6a1.4 1.4 0 0 1-1.4 1.4H5a1.4 1.4 0 0 1-1.4-1.4z"/></svg><span>Open</span>
+					</button>
+					<button id="saveProjectButton" class="history-button" type="button" title="Save project (Ctrl/⌘ S)">
+						<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 4.5h9.6l2.4 2.4v8.6h-12zM7 4.5v4h6v-4M7.2 15.5v-4.4h5.6v4.4"/></svg><span>Save</span>
+					</button>
+					<input id="projectFile" class="visually-hidden" type="file" accept=".mappaint,application/octet-stream">
+				</div>
+				<button id="exportButton" class="export-button" type="button">
 				<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2v8.3m0 0 3.2-3.2M10 11.5 6.8 8.3M4.2 12.8v3h11.6v-3"/></svg>
 				<span>Export PNG</span>
 			</button>
@@ -244,6 +253,16 @@
 			<div class="settings-footnote"><span class="footnote-dot" aria-hidden="true"></span><span>Texture and height paint together by default</span></div>
 		</aside>
 	</main>
+	<dialog id="openConfirm" class="confirm-dialog" aria-labelledby="openConfirmTitle">
+		<form method="dialog">
+			<strong id="openConfirmTitle">Replace this project?</strong>
+			<p>Opening a project replaces the current map, textures and history.</p>
+			<div class="confirm-actions">
+				<button class="history-button" value="cancel" type="submit">Cancel</button>
+				<button class="export-button" value="replace" type="submit">Replace</button>
+			</div>
+		</form>
+	</dialog>
 	<div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
 <script src="noise.js"></script>
@@ -252,6 +271,7 @@
 <script src="mapgen.js"></script>
 <script src="refine.js"></script>
 <script src="view.js"></script>
+<script src="project.js"></script>
 <script src="ui.js"></script>
 <script src="input.js"></script>
 <script src="main.js"></script>

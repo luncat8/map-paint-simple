@@ -28,6 +28,10 @@ function uiInit(app) {
 		presets: document.querySelectorAll('[data-preset]'),
 		views: document.querySelectorAll('[data-view]'),
 		blends: document.querySelectorAll('[data-blend-mode]'),
+		saveProject: $('saveProjectButton'),
+		openProject: $('openProjectButton'),
+		projectFile: $('projectFile'),
+		openConfirm: $('openConfirm'),
 		undo: $('undoButton'),
 		redo: $('redoButton'),
 		textureFile: $('textureFile'),
@@ -72,12 +76,16 @@ function uiInit(app) {
 	uiRefs.undo.addEventListener('click', function () { app.paint.undo(); });
 	uiRefs.redo.addEventListener('click', function () { app.paint.redo(); });
 	$('exportButton').addEventListener('click', handleExportClick);
+	uiRefs.saveProject.addEventListener('click', handleSaveProject);
+	uiRefs.openProject.addEventListener('click', function () { uiRefs.projectFile.click(); });
+	uiRefs.projectFile.addEventListener('change', handleProjectFile);
 	$('zoomIn').addEventListener('click', function () { app.view.zoomIn(); });
 	$('zoomOut').addEventListener('click', function () { app.view.zoomOut(); });
 	$('zoomReset').addEventListener('click', app.view.resetView);
 	uiRefs.wrapXY.addEventListener('change', function () {
 		app.paint.setWrapXY(uiRefs.wrapXY.checked);
 		app.view.setWrapXY();
+		projectMarkDirty();
 	});
 	app.view.setZoomListener(function (percent) { uiRefs.zoomPercent.textContent = percent + '%'; });
 	$('resetButton').addEventListener('click', handleResetClick);
@@ -278,6 +286,91 @@ function handleExportClick() {
 	showToast('Exporting ' + VIEW_LABELS[activeView] + ' · ' + uiApp.paint.width + ' × ' + uiApp.paint.height + ' map px');
 }
 
+async function handleSaveProject() {
+	try {
+		const slots = PRESET_NAMES.map(function (name) {
+			const entry = textureSlots.get(name);
+			return entry ? textureEntries.indexOf(entry) : null;
+		});
+		const blob = await projectEncode({
+			width: uiApp.paint.width,
+			height: uiApp.paint.height,
+			wrapXY: uiApp.paint.wrapsXY(),
+			tileSize: uiApp.biomes.getSize(),
+			weights: uiApp.paint.weights,
+			heights: uiApp.paint.heights,
+			slots: slots,
+			textures: textureEntries.map(function (entry) { return { name: entry.name, source: entry.source }; })
+		});
+		projectDownload(blob, 'terrain-project.mappaint');
+		projectMarkSaved();
+		showToast('Project saved · ' + (blob.size / 1048576).toFixed(1) + ' MB');
+	} catch (error) {
+		showToast('Save failed · ' + error.message);
+	}
+}
+
+async function handleProjectFile(event) {
+	const input = event.currentTarget;
+	const file = input.files && input.files[0];
+	input.value = '';
+	if (!file) return;
+	try {
+		const staged = await projectDecode(await file.arrayBuffer(), {
+			width: uiApp.paint.width,
+			height: uiApp.paint.height,
+			tileSize: uiApp.biomes.getSize()
+		});
+		if (projectIsDirty() && !(await confirmReplace())) return;
+		applyProject(staged);
+		showToast('Project opened');
+	} catch (error) {
+		showToast('Could not open · ' + error.message);
+	}
+}
+
+function confirmReplace() {
+	return new Promise(function (resolve) {
+		const dialog = uiRefs.openConfirm;
+		function handleClose() {
+			dialog.removeEventListener('close', handleClose);
+			resolve(dialog.returnValue === 'replace');
+		}
+		dialog.addEventListener('close', handleClose);
+		dialog.returnValue = '';
+		dialog.showModal();
+	});
+}
+
+function applyProject(staged) {
+	restoreTextureSlots(staged.textures, staged.slots);
+	uiApp.paint.load({ weights: staged.weights, heights: staged.heights });
+	uiApp.paint.setWrapXY(staged.wrapXY);
+	uiRefs.wrapXY.checked = staged.wrapXY;
+	uiApp.paint.clearHistory();
+	uiApp.view.resetView();
+	uiApp.view.renderAll();
+	projectMarkSaved();
+}
+
+function restoreTextureSlots(textures, slots) {
+	const byId = new Map();
+	textureEntries.length = 0;
+	textures.forEach(function (texture) {
+		const entry = { name: texture.name, source: texture.source };
+		byId.set(texture.id, entry);
+		textureEntries.push(entry);
+	});
+	textureSlots.clear();
+	PRESET_NAMES.forEach(function (name, index) {
+		setTextureSlot(name, byId.get(slots[index]));
+	});
+	renderTextureLibrary();
+	if (!textureEntries.length) PRESET_NAMES.forEach(function (name) {
+		document.querySelector('[data-preset="' + name + '"]').classList.remove('is-texture-missing');
+	});
+}
+
 async function handleTextureFile(event) {
 	const input = event.currentTarget;
 	const files = Array.from(input.files);
@@ -303,6 +396,7 @@ async function handleTextureFile(event) {
 		assigned = true;
 	}
 	if (assigned) uiApp.view.renderAll();
+	if (loaded) projectMarkDirty();
 	if (textureEntries.length) PRESET_NAMES.forEach(updateTextureSlot);
 	renderTextureLibrary();
 	input.value = '';
@@ -318,6 +412,7 @@ function setTextureSlot(name, entry) {
 	uiApp.biomes.setTexture(BIOME_INDEX[name], entry && entry.source);
 	refreshSwatch(name);
 	updateTextureSlot(name);
+	projectMarkDirty();
 }
 
 function updateTextureSlot(name) {
@@ -355,6 +450,7 @@ function renderTextureLibrary() {
 			const destination = textureEntries.indexOf(entry);
 			textureEntries.splice(textureEntries.indexOf(drag.entry), 1);
 			textureEntries.splice(destination, 0, drag.entry);
+			projectMarkDirty();
 			renderTextureLibrary();
 		});
 		row.append(button);
@@ -409,6 +505,17 @@ function handleKeydown(event) {
 		if (key === 'y') {
 			event.preventDefault();
 			uiApp.paint.redo();
+			return;
+		}
+		if (key === 's') {
+			event.preventDefault();
+			handleSaveProject();
+			return;
+		}
+		if (key === 'o') {
+			event.preventDefault();
+			uiRefs.projectFile.click();
+			return;
 		}
 		return;
 	}

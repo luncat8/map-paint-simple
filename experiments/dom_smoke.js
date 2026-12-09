@@ -32,14 +32,25 @@ const dom = new JSDOM(html, {
 	 runScripts: 'dangerously',
 	 resources: 'usable',
 	 pretendToBeVisual: true,
-	 beforeParse: function (window) {
+	beforeParse: function (window) {
 		window.HTMLCanvasElement.prototype.getContext = function () {
 			if (!this.__context) makeContext(this);
 			return this.__context;
 		};
 		window.HTMLCanvasElement.prototype.toBlob = function (callback) { callback(null); };
 		window.HTMLCanvasElement.prototype.toDataURL = function () { return 'data:image/png;base64,'; };
-	 }
+		window.URL.createObjectURL = function () { return 'blob:stub'; };
+		window.URL.revokeObjectURL = function () {};
+		const dialogPrototype = window.HTMLDialogElement && window.HTMLDialogElement.prototype;
+		if (dialogPrototype && !dialogPrototype.showModal) {
+			dialogPrototype.showModal = function () { this.open = true; };
+			dialogPrototype.close = function (value) {
+				if (value !== undefined) this.returnValue = value;
+				this.open = false;
+				this.dispatchEvent(new window.Event('close'));
+			};
+		}
+	}
 });
 
 const failures = [];
@@ -167,6 +178,41 @@ dom.window.addEventListener('load', function () {
 		press(']');
 		check('brush.key', Number(document.getElementById('brushSize').value) === 72, 'size=' + document.getElementById('brushSize').value);
 
+		check('project.buttons', document.getElementById('saveProjectButton') && document.getElementById('openProjectButton'));
+		let savedProject = null;
+		dom.window.URL.createObjectURL = function (blob) { savedProject = blob; return 'blob:project'; };
+		click('resetButton');
+		const projectWrap = document.getElementById('wrapXY');
+		projectWrap.checked = true;
+		projectWrap.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+		const beforeWeights = dom.window.eval('app.paint.weights.slice()');
+		const beforeHeights = dom.window.eval('app.paint.heights.slice()');
+		click('zoomIn');
+		dom.window.document.body.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+		await new Promise(resolve => setTimeout(resolve, 20));
+		check('project.saveToast', document.getElementById('toast').textContent.indexOf('Project saved · ') === 0, document.getElementById('toast').textContent);
+		check('project.saveBlob', savedProject && savedProject.size > 4300800 && savedProject.size < 4400000, 'size=' + (savedProject && savedProject.size));
+
+		click('clearButton');
+		setProjectFile(savedProject);
+		document.getElementById('projectFile').dispatchEvent(new dom.window.Event('change'));
+		await new Promise(resolve => setTimeout(resolve, 20));
+		check('project.promptShown', dom.window.eval('document.getElementById("openConfirm").open') === true);
+		dom.window.eval('document.getElementById("openConfirm").close("cancel")');
+		await new Promise(resolve => setTimeout(resolve, 20));
+		check('project.openCancelled', document.getElementById('toast').textContent === 'Canvas cleared to flat water' && !sameBytes(dom.window.eval('app.paint.weights.slice()'), beforeWeights));
+
+		setProjectFile(savedProject);
+		document.getElementById('projectFile').dispatchEvent(new dom.window.Event('change'));
+		await new Promise(resolve => setTimeout(resolve, 20));
+		dom.window.eval('document.getElementById("openConfirm").close("replace")');
+		await new Promise(resolve => setTimeout(resolve, 20));
+		check('project.openToast', document.getElementById('toast').textContent === 'Project opened', document.getElementById('toast').textContent);
+		check('project.openRoundTrip', sameBytes(dom.window.eval('app.paint.weights.slice()'), beforeWeights) && sameBytes(dom.window.eval('app.paint.heights.slice()'), beforeHeights));
+		check('project.openHistory', document.getElementById('undoButton').disabled === true && document.getElementById('redoButton').disabled === true);
+		check('project.openWrap', projectWrap.checked === true && dom.window.eval('app.paint.wrapsXY()'));
+		check('project.openView', document.getElementById('zoomPercent').textContent === '100%');
+
 		const picker = document.getElementById('textureFile');
 		const library = document.getElementById('textureLibrary');
 		const sand = document.querySelector('[data-preset="sand"]');
@@ -196,6 +242,29 @@ dom.window.addEventListener('load', function () {
 		library.children[0].firstElementChild.click();
 		check('textures.clickAssign', sand.title.includes('dunes.png'));
 
+		const presetNames = ['water', 'sand', 'snow', 'forest', 'meadow', 'mountains'];
+		const slotTitles = presetNames.map(function (name) { return document.querySelector('[data-preset="' + name + '"]').title; });
+		const libraryOrder = Array.prototype.map.call(library.children, function (row) { return row.textContent; });
+		dom.window.HTMLCanvasElement.prototype.toBlob = function (callback) {
+			callback(new dom.window.File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'tile.png'));
+		};
+		dom.window.createImageBitmap = async function () {
+			return { width: 256, height: 256, close: function () {} };
+		};
+		click('saveProjectButton');
+		await new Promise(resolve => setTimeout(resolve, 20));
+		check('project.textureSave', document.getElementById('toast').textContent.indexOf('Project saved · ') === 0, document.getElementById('toast').textContent);
+		setProjectFile(savedProject);
+		document.getElementById('projectFile').dispatchEvent(new dom.window.Event('change'));
+		await new Promise(resolve => setTimeout(resolve, 20));
+		dom.window.eval('document.getElementById("openConfirm").close("replace")');
+		await new Promise(resolve => setTimeout(resolve, 20));
+		check('project.textureOpen', document.getElementById('toast').textContent === 'Project opened', document.getElementById('toast').textContent);
+		check('project.textureSlots', presetNames.every(function (name, index) {
+			return document.querySelector('[data-preset="' + name + '"]').title === slotTitles[index];
+		}));
+		check('project.textureOrder', Array.prototype.map.call(library.children, function (row) { return row.textContent; }).join(',') === libraryOrder.join(','));
+
 		dom.window.close();
 		console.log('failures=' + failures.length);
 		process.exit(failures.length ? 1 : 0);
@@ -205,6 +274,18 @@ dom.window.addEventListener('load', function () {
 function registerClickPreset(document, name) {
 	const button = document.querySelector('[data-preset="' + name + '"]');
 	button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+}
+
+function setProjectFile(blob) {
+	const input = dom.window.document.getElementById('projectFile');
+	Object.defineProperty(input, 'files', {
+		configurable: true,
+		value: [new dom.window.File([blob], 'island.mappaint')]
+	});
+}
+
+function sameBytes(first, second) {
+	return first.length === second.length && first.every(function (value, index) { return value === second[index]; });
 }
 
 function dragTo(source, target) {

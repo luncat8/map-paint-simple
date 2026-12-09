@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
-const source = ['noise.js', 'biomes.js', 'paint.js', 'mapgen.js', 'refine.js', 'view.js']
+const source = ['noise.js', 'biomes.js', 'paint.js', 'mapgen.js', 'refine.js', 'view.js', 'project.js']
 	.map(function (name) { return fs.readFileSync(path.join(root, name), 'utf8'); })
 	.join('\n');
 
@@ -49,8 +49,8 @@ const documentStub = {
 };
 
 const api = new Function('document', 'createImageBitmap', 'requestAnimationFrame', 'URL', source +
-	'\nreturn { biomesCreate, paintCreate, mapgenIsland, refineCreate, viewCreate, BIOME_INDEX, biomesBlendSeam };')
-	(documentStub, function () {}, function () { return 0; }, { createObjectURL: function () { return ''; }, revokeObjectURL: function () {} });
+	'\nreturn { biomesCreate, paintCreate, mapgenIsland, refineCreate, viewCreate, BIOME_INDEX, biomesBlendSeam, projectEncode, projectDecode, projectDownload, projectMarkDirty, projectIsDirty, projectMarkSaved };')
+	(documentStub, function () { return { width: 64, height: 64, close: function () {} }; }, function () { return 0; }, { createObjectURL: function () { return ''; }, revokeObjectURL: function () {} });
 
 let failures = 0;
 function check(name, condition, detail) {
@@ -369,6 +369,104 @@ view.exportPng('height.png');
 check('view.exportRawHeight', exportedRawHeight);
 check('view.exportMapResolution', viewCanvas.width === 160 && viewCanvas.height === 120);
 
+async function projectChecks() {
+	const small = api.paintCreate(48, 32, biomes);
+	small.load(api.mapgenIsland(48, 32, biomes));
+	const pngStub = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+	function textureSource() {
+		return { toBlob: function (callback) { callback(new Blob([pngStub])); } };
+	}
+	const slots = [0, null, null, 1, null, null];
+	const encoded = await api.projectEncode({
+		width: 48,
+		height: 32,
+		wrapXY: true,
+		tileSize: 64,
+		weights: small.weights,
+		heights: small.heights,
+		slots: slots,
+		textures: [{ name: 'dunes.png', source: textureSource() }, { name: 'rock.png', source: textureSource() }]
+	});
+	const buffer = await encoded.arrayBuffer();
+	const count = 48 * 32;
+	check('project.size', buffer.byteLength > count * 7 && buffer.byteLength < count * 7 + 2000, 'bytes=' + buffer.byteLength);
+	const staged = await api.projectDecode(buffer, { width: 48, height: 32, tileSize: 64 });
+	check('project.weightsRoundTrip', staged.weights.every(function (value, index) { return value === small.weights[index]; }));
+	check('project.heightsRoundTrip', staged.heights.every(function (value, index) { return value === small.heights[index]; }));
+	check('project.wrapXY', staged.wrapXY === true);
+	check('project.slots', JSON.stringify(staged.slots) === JSON.stringify(slots));
+	check('project.textureList', staged.textures.length === 2 && staged.textures[0].name === 'dunes.png' && staged.textures[0].id === 0 && staged.textures[1].id === 1);
+	check('project.textureSource', staged.textures[0].source.width === 64 && staged.textures[1].source.height === 64);
+	api.projectDownload(encoded, 'selftest.mappaint');
+
+	try {
+		await api.projectEncode({ width: 48, height: 32, wrapXY: false, tileSize: 64, weights: small.weights, heights: small.heights, slots: [-1, null, null, null, null, null], textures: [] });
+		check('project.encodeSlotGuard', false, 'accepted');
+	} catch (error) {
+		check('project.encodeSlotGuard', error.message.indexOf('not in the library') !== -1, error.message);
+	}
+
+	const zeroHeights = new Uint8Array(count);
+	function validWeights() {
+		const data = new Uint8Array(count * 6);
+		for (let pixel = 0; pixel < count; pixel++) data[pixel * 6] = 255;
+		return data;
+	}
+	const baseManifest = {
+		version: 1, width: 48, height: 32, wrapXY: false, tileSize: 64, tilePolicy: 1,
+		textures: [], slots: [null, null, null, null, null, null]
+	};
+	function rawProject(manifest, heights, weights, payloads) {
+		const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+		const header = new Uint8Array(8);
+		for (let index = 0; index < 4; index++) header[index] = 'MPNT'.charCodeAt(index);
+		new DataView(header.buffer).setUint32(4, manifestBytes.length, true);
+		return new Blob([header, manifestBytes, heights, weights].concat(payloads)).arrayBuffer();
+	}
+	async function expectReject(bytes, fragment, name) {
+		try {
+			await api.projectDecode(bytes, { width: 48, height: 32, tileSize: 64 });
+			check(name, false, 'accepted');
+		} catch (error) {
+			check(name, error.message.indexOf(fragment) !== -1, error.message);
+		}
+	}
+	const good = new Uint8Array(await rawProject(baseManifest, zeroHeights, validWeights(), []));
+	const badMagic = good.slice();
+	badMagic[0] = 0;
+	await expectReject(badMagic.buffer, 'not a Terrain Studio', 'project.rejectMagic');
+	await expectReject(good.buffer.slice(0, good.byteLength - 1), 'truncated', 'project.rejectTruncated');
+	const trailing = new Uint8Array(good.length + 1);
+	trailing.set(good);
+	await expectReject(trailing.buffer, 'trailing data', 'project.rejectTrailing');
+	const corrupt = good.slice();
+	corrupt[8 + new DataView(good.buffer).getUint32(4, true) + count] = 1;
+	await expectReject(corrupt.buffer, 'corrupt', 'project.rejectWeights');
+	await expectReject(new Uint8Array(await rawProject(Object.assign({}, baseManifest, { version: 2 }), zeroHeights, validWeights(), [])).buffer, 'version 2', 'project.rejectVersion');
+	await expectReject(new Uint8Array(await rawProject(Object.assign({}, baseManifest, { width: 49 }), zeroHeights, validWeights(), [])).buffer, '49 × 32', 'project.rejectSize');
+	await expectReject(new Uint8Array(await rawProject(Object.assign({}, baseManifest, { tileSize: 32 }), zeroHeights, validWeights(), [])).buffer, 'this editor uses 64 px', 'project.rejectTileSize');
+	await expectReject(new Uint8Array(await rawProject(Object.assign({}, baseManifest, { tilePolicy: 2 }), zeroHeights, validWeights(), [])).buffer, 'tile policy 2', 'project.rejectPolicy');
+	await expectReject(new Uint8Array(await rawProject(Object.assign({}, baseManifest, { slots: [3, null, null, null, null, null] }), zeroHeights, validWeights(), [])).buffer, 'not in the file', 'project.rejectSlot');
+	await expectReject(new Uint8Array(await rawProject(Object.assign({}, baseManifest, { textures: [{ id: 0, name: 'a.png', byteLength: 11 }, { id: 0, name: 'b.png', byteLength: 11 }] }), zeroHeights, validWeights(), [new Uint8Array(11), new Uint8Array(11)])).buffer, 'not unique', 'project.rejectDuplicateIds');
+	await expectReject(new Uint8Array(await rawProject(Object.assign({}, baseManifest, { textures: [{ id: 0, name: 'x.png', byteLength: 4 }] }), zeroHeights, validWeights(), [new Uint8Array([1, 2, 3, 4])])).buffer, 'not a PNG', 'project.rejectPayload');
+	const badHeader = new Uint8Array(12);
+	for (let index = 0; index < 4; index++) badHeader[index] = 'MPNT'.charCodeAt(index);
+	new DataView(badHeader.buffer).setUint32(4, 4, true);
+	badHeader.set([111, 111, 111, 115], 8);
+	await expectReject(badHeader.buffer, 'not valid JSON', 'project.rejectJson');
+
+	api.projectMarkDirty();
+	check('project.dirtyFlag', api.projectIsDirty() === true);
+	api.projectMarkSaved();
+	check('project.savedFlag', api.projectIsDirty() === false);
+	small.beginStroke();
+	small.stamp(10, 10);
+	small.endStroke();
+	check('project.historyBefore', small.canUndo() === true);
+	small.clearHistory();
+	check('project.clearHistory', small.canUndo() === false && small.canRedo() === false);
+}
+
 let start = Date.now();
 const wideBiomes = api.biomesCreate(256);
 console.log('tile_ms=' + (Date.now() - start));
@@ -388,5 +486,11 @@ for (let i = 0; i < 40; i++) {
 }
 console.log('stroke_ms=' + ((Date.now() - start) / 40).toFixed(2));
 console.log('weights_mb=' + (wide.weights.length / 1048576).toFixed(2));
-console.log('failures=' + failures);
-process.exit(failures ? 1 : 0);
+
+projectChecks().catch(function (error) {
+	console.log('FAIL project.unexpected ' + (error && error.stack));
+	process.exit(1);
+}).then(function () {
+	console.log('failures=' + failures);
+	process.exit(failures ? 1 : 0);
+});

@@ -25,7 +25,10 @@ function boot() {
 	app.paint.load(mapgenIsland(MAP_WIDTH, MAP_HEIGHT, app.biomes));
 	app.refine = refineCreate(app.paint);
 	app.view = viewCreate(app.canvas, app.paint, app.biomes, $('canvasFrame'));
-	app.paint.setFieldListener(app.view.requestRender);
+	app.paint.setFieldListener(function () {
+		app.view.requestRender();
+		projectMarkDirty();
+	});
 	app.view.renderAll();
 	uiInit(app);
 	inputAttach(app);

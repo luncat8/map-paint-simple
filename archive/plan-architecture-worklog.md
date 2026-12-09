@@ -49,3 +49,17 @@ next: manual browser pass at desktop and mobile widths, then JSON save/load and 
 - Validation: syntax checks, `selftest.js` and `dom_smoke.js` passed (`failures=0`); DOM tests cover partial failures, missing slots, assignment, swap and reorder.
 - Decisions: only unambiguous biome names auto-fill empty slots; other files stay available for manual assignment. Missing slots retain their procedural tile.
 - Next: verify native drag and drop on desktop and click-to-assign on touch.
+
+### Project save/load
+changed:
+- plan-architecture.md — format candidate table (heightmap+borders and heightmap+mask stay exports), codec ownership, dirty flag with inline replace prompt, shortcuts, acceptance checks (design).
+- project.js — new .mappaint codec: MPNT header, JSON manifest, raw elevation and interleaved weight planes, staged PNG payload validation, unsaved-changes flag (feature).
+- paint.js — clearHistory() for a fresh undo stack after open (feature).
+- ui.js, main.js — Save/Open buttons and Ctrl/⌘ S/O, replace dialog, dirty touches on field/wrap/texture edits (feature).
+- index.html, styles.css, responsive.css — topbar project group, hidden file picker, confirm dialog (feature).
+- experiments/selftest.js, experiments/dom_smoke.js — encode/decode round-trip, 12 rejection cases, save → cancel → open, texture library persistence (test).
+- AGENTS.md — project.js ownership map entry (docs).
+validation: node --check and git diff --check clean; selftest failures=0 (26 project checks, bytes=10995 for the 48×32 fixture); dom_smoke failures=0 (15 project checks, saved file 4300944 bytes); render_preview errors=0.
+decisions: both editable fields stay in the container because a single alpha channel cannot name the two materials at a blend or encode 3+ overlaps; the replace prompt is an inline <dialog> because window modals can be blocked in sandboxed frames; texture ids are positions in the manifest array and slots are a six-entry biome-order array.
+pitfalls: jsdom lacks dialog.showModal, URL.createObjectURL and real toBlob output — the smoke stubs them; a round-trip assertion must capture a state that differs from the post-clear state or it passes vacuously.
+next: manual pass of Save/Open at desktop and mobile widths under file://, then record typical .mappaint sizes to decide the deflate variant.
