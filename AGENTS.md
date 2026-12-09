@@ -60,6 +60,7 @@ getObj().data().action()
 	refine.js — owns biome border, biome shape, and height filters. edit for filter radii and land/water rules.
 	view.js — owns canvas composition, navigation transforms, view modes, dirty-rect redraw, and map-resolution PNG export. edit for map-space projection and output.
 	ora.js — owns OpenRaster and ZIP encoding/import. edit for editable layer layout and interchange decoding.
+	pack.js — owns the terrain pack ZIP (terrain-pack.zip): scene.json, whole textures, masks, heightmap, preview. edit for pack layout and scene metadata.
 	project.js — owns the .mappaint project container, staged validation, and the unsaved-changes flag. edit for format version, limits, payload layout.
 	ui.js — owns terrain controls, palette, status feedback, shortcuts, and navigation controls. edit for editor interactions.
 	input.js — owns pointer painting, pan gestures, wheel zoom/brush sizing, and the brush cursor. edit for stroke driving and cursor placement.

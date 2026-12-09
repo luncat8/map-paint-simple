@@ -185,7 +185,7 @@ dom.window.addEventListener('load', function () {
 		dom.window.URL.createObjectURL = function (blob) { oraBlob = blob; return 'blob:ora'; };
 		click('exportOraButton');
 		await new Promise(resolve => setTimeout(resolve, 30));
-		check('ora.export', oraBlob && oraBlob.type === 'image/openraster' && document.getElementById('toast').textContent.startsWith('OpenRaster exported'));
+		check('ora.export', oraBlob && oraBlob.type === 'image/openraster' && document.getElementById('toast').textContent.startsWith('Editable OpenRaster exported'));
 		check('ora.dirtyUnchanged', dom.window.eval('projectIsDirty()'));
 		dom.window.HTMLCanvasElement.prototype.toBlob = function (callback) { callback(null); };
 		click('exportOraButton');

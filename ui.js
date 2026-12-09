@@ -77,6 +77,7 @@ function uiInit(app) {
 	uiRefs.redo.addEventListener('click', function () { app.paint.redo(); });
 	$('exportButton').addEventListener('click', handleExportClick);
 	$('exportOraButton').addEventListener('click', handleExportOra);
+	$('exportPackButton').addEventListener('click', handleExportPack);
 	uiRefs.saveProject.addEventListener('click', handleSaveProject);
 	uiRefs.openProject.addEventListener('click', function () { uiRefs.projectFile.click(); });
 	uiRefs.projectFile.addEventListener('change', handleProjectFile);
@@ -287,28 +288,48 @@ function handleExportClick() {
 	showToast('Exporting ' + VIEW_LABELS[activeView] + ' · ' + uiApp.paint.width + ' × ' + uiApp.paint.height + ' map px');
 }
 
+function exportMaterials() {
+	return PRESET_NAMES.map(function (name, index) {
+		const entry = textureSlots.get(name);
+		return {
+			name: name,
+			label: ORA_MATERIALS[index].label,
+			source: entry ? entry.source : uiApp.biomes.canvases[index],
+			custom: Boolean(entry),
+			assetName: entry && entry.name
+		};
+	});
+}
+
 async function handleExportOra() {
 	try {
-		const materials = PRESET_NAMES.map(function (name, index) {
-			const entry = textureSlots.get(name);
-			return {
-				name: name,
-				label: ORA_MATERIALS[index].label,
-				source: uiApp.biomes.canvases[index],
-				assetSource: entry && entry.source,
-				assetName: entry && entry.name
-			};
-		});
 		const blob = await oraEncode(uiApp.paint.width, uiApp.paint.height, {
 			weights: uiApp.paint.weights,
 			heights: uiApp.paint.heights,
 			tileSize: uiApp.biomes.getSize(),
-			materials: materials
+			wrapXY: uiApp.paint.wrapsXY(),
+			materials: exportMaterials()
 		});
 		projectDownload(blob, 'terrain.ora');
-		showToast('Editable OpenRaster exported · ' + (blob.size / 1048576).toFixed(1) + ' MB');
+		showToast('Editable OpenRaster exported · whole textures + masks · ' + (blob.size / 1048576).toFixed(1) + ' MB');
 	} catch (error) {
 		showToast('OpenRaster export failed · ' + error.message);
+	}
+}
+
+async function handleExportPack() {
+	try {
+		const blob = await packEncode(uiApp.paint.width, uiApp.paint.height, {
+			weights: uiApp.paint.weights,
+			heights: uiApp.paint.heights,
+			tileSize: uiApp.biomes.getSize(),
+			wrapXY: uiApp.paint.wrapsXY(),
+			materials: exportMaterials()
+		});
+		projectDownload(blob, 'terrain-pack.zip');
+		showToast('Terrain pack exported · whole textures + masks · ' + (blob.size / 1048576).toFixed(1) + ' MB');
+	} catch (error) {
+		showToast('Terrain pack export failed · ' + error.message);
 	}
 }
 
@@ -340,6 +361,10 @@ function isOraFile(file) {
 	return /\.ora$/i.test(file.name) || file.type === 'image/openraster';
 }
 
+function isPackFile(file) {
+	return /\.zip$/i.test(file.name) || file.type === 'application/zip' || file.type === 'application/x-zip-compressed';
+}
+
 async function handleProjectFile(event) {
 	const input = event.currentTarget;
 	const file = input.files && input.files[0];
@@ -351,12 +376,12 @@ async function handleProjectFile(event) {
 			height: uiApp.paint.height,
 			tileSize: uiApp.biomes.getSize()
 		};
-		const staged = isOraFile(file)
-			? await oraDecode(await file.arrayBuffer(), expect)
-			: await projectDecode(await file.arrayBuffer(), expect);
+		const buffer = await file.arrayBuffer();
+		const kind = isOraFile(file) ? 'ora' : (isPackFile(file) || await packIsPack(buffer)) ? 'pack' : 'project';
+		const staged = kind === 'ora' ? await oraDecode(buffer, expect) : kind === 'pack' ? await packDecode(buffer, expect) : await projectDecode(buffer, expect);
 		if (projectIsDirty() && !(await confirmReplace())) return;
 		applyProject(staged);
-		showToast(isOraFile(file) ? 'OpenRaster opened' : 'Project opened');
+		showToast(kind === 'ora' ? 'OpenRaster opened' : kind === 'pack' ? 'Terrain pack opened' : 'Project opened');
 	} catch (error) {
 		showToast('Could not open · ' + error.message);
 	}

@@ -116,39 +116,50 @@ function oraMaskLayer(width, height, weights, heights, material) {
 	return canvas;
 }
 
+function oraMergedCanvas(width, height, state) {
+	// preview is composed from whole textures + masks; tile-size texture layers are not composited directly
+	const merged = document.createElement('canvas');
+	merged.width = width;
+	merged.height = height;
+	const context = merged.getContext('2d');
+	for (let index = state.materials.length - 1; index >= 0; index--) {
+		context.drawImage(oraTileLayer(width, height, state.materials[index].source, state.weights, index), 0, 0);
+	}
+	return merged;
+}
+
 async function oraEncode(width, height, state) {
 	const encoder = new TextEncoder();
 	const entries = [{ name: 'mimetype', data: encoder.encode('image/openraster') }];
 	const layers = [];
-	const textureRows = state.materials.map(function (material, index) {
-		const fill = oraTileLayer(width, height, material.source, state.weights, index);
-		const mask = oraMaskLayer(width, height, state.weights, state.heights, index);
-		layers.push({ name: 'Texture — ' + material.label, canvas: fill, visible: true });
-		layers.push({ name: 'Mask — ' + material.label, canvas: mask, visible: false });
-		return { index: index, name: material.name, texture: material.assetSource ? 'data/mappaint/texture-' + index + '.png' : null, label: material.assetName || material.label };
+	const textureLayers = [];
+	state.materials.forEach(function (material, index) {
+		if (!material.source) throw new Error('A material texture is missing');
+		const texture = { name: 'Texture — ' + material.label, canvas: material.source, visible: false };
+		textureLayers.push(texture);
+		layers.push(texture);
+		layers.push({ name: 'Mask — ' + material.label, canvas: oraMaskLayer(width, height, state.weights, state.heights, index), visible: false });
 	});
 	layers.push({ name: 'Heightmap', canvas: oraMaskLayer(width, height, state.weights, state.heights, 6), visible: false });
 	const pngs = await Promise.all(layers.map(function (layer) { return oraPngBytes(layer.canvas); }));
 	const xmlLayers = layers.map(function (layer, index) {
-		const src = 'data/layer' + index + '.png';
-		entries.push({ name: src, data: pngs[index] });
-		return '<layer name="' + oraEscape(layer.name) + '" src="' + src + '" opacity="1.0" visibility="' + (layer.visible ? 'visible' : 'hidden') + '" composite-op="svg:src-over" x="0" y="0"/>';
+		layer.src = 'data/layer' + index + '.png';
+		entries.push({ name: layer.src, data: pngs[index] });
+		return '<layer name="' + oraEscape(layer.name) + '" src="' + layer.src + '" opacity="1.0" visibility="' + (layer.visible ? 'visible' : 'hidden') + '" composite-op="svg:src-over" x="0" y="0"/>';
 	});
-	const texturePngs = await Promise.all(state.materials.map(function (material) {
-		return material.assetSource ? oraPngBytes(material.assetSource) : null;
-	}));
-	texturePngs.forEach(function (png, index) {
-		if (png) entries.push({ name: textureRows[index].texture, data: png });
+	const materials = state.materials.map(function (material, index) {
+		return {
+			index: index,
+			name: material.name,
+			label: material.label,
+			custom: Boolean(material.custom),
+			assetName: material.custom ? (material.assetName || null) : null,
+			texture: textureLayers[index].src
+		};
 	});
-	entries.push({ name: 'data/mappaint.json', data: encoder.encode(JSON.stringify({ format: 'terrain-studio-ora', version: 1, width: width, height: height, tileSize: state.tileSize, materials: textureRows })) });
-	const merged = document.createElement('canvas');
-	merged.width = width;
-	merged.height = height;
-	const mergedContext = merged.getContext('2d');
-	const visibleLayers = layers.filter(function (layer) { return layer.visible; });
-	for (let index = visibleLayers.length - 1; index >= 0; index--) mergedContext.drawImage(visibleLayers[index].canvas, 0, 0);
+	entries.push({ name: 'data/mappaint.json', data: encoder.encode(JSON.stringify({ format: 'terrain-studio-ora', version: 2, width: width, height: height, tileSize: state.tileSize, wrapXY: Boolean(state.wrapXY), materials: materials })) });
 	entries.push({ name: 'stack.xml', data: encoder.encode('<?xml version="1.0" encoding="UTF-8"?><image version="0.0.3" w="' + width + '" h="' + height + '" name="Terrain"><stack>' + xmlLayers.join('') + '</stack></image>') });
-	entries.push({ name: 'mergedimage.png', data: await oraPngBytes(merged) });
+	entries.push({ name: 'mergedimage.png', data: await oraPngBytes(oraMergedCanvas(width, height, state)) });
 	return oraZip(entries);
 }
 
@@ -203,7 +214,15 @@ async function oraUnzip(buffer) {
 	return files;
 }
 
-async function oraLoadImage(bytes, width, height, x, y, exactSize) {
+function oraMaterialIndex(token) {
+	const value = String(token || '').trim().toLowerCase();
+	for (let index = 0; index < ORA_MATERIALS.length; index++) {
+		if (value === ORA_MATERIALS[index].name || value === ORA_MATERIALS[index].label.toLowerCase()) return index;
+	}
+	return -1;
+}
+
+async function oraLoadImage(bytes, width, height, x, y) {
 	if (!bytes) return null;
 	let bitmap;
 	try {
@@ -211,14 +230,35 @@ async function oraLoadImage(bytes, width, height, x, y, exactSize) {
 	} catch {
 		throw new Error('OpenRaster contains an unreadable layer image');
 	}
-	if (exactSize && (bitmap.width !== width || bitmap.height !== height)) {
-		bitmap.close();
-		throw new Error('OpenRaster source texture is ' + bitmap.width + ' × ' + bitmap.height + '; this editor uses ' + width + ' px tiles');
-	}
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
 	canvas.height = height;
 	canvas.getContext('2d').drawImage(bitmap, x || 0, y || 0);
+	bitmap.close();
+	return canvas;
+}
+
+async function oraTextureCanvas(bytes, tileSize, mapWidth, mapHeight) {
+	if (!bytes) return null;
+	let bitmap;
+	try {
+		bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+	} catch {
+		throw new Error('OpenRaster contains an unreadable texture image');
+	}
+	const canvas = document.createElement('canvas');
+	canvas.width = tileSize;
+	canvas.height = tileSize;
+	const context = canvas.getContext('2d');
+	// legacy map-size tiled layer: its top-left tile is one whole texture; otherwise cover-crop like a texture file import
+	if (bitmap.width === mapWidth && bitmap.height === mapHeight && tileSize < mapWidth) {
+		context.drawImage(bitmap, 0, 0, tileSize, tileSize, 0, 0, tileSize, tileSize);
+	} else {
+		const scale = Math.max(tileSize / bitmap.width, tileSize / bitmap.height);
+		const scaledWidth = bitmap.width * scale;
+		const scaledHeight = bitmap.height * scale;
+		context.drawImage(bitmap, (tileSize - scaledWidth) * .5, (tileSize - scaledHeight) * .5, scaledWidth, scaledHeight);
+	}
 	bitmap.close();
 	return canvas;
 }
@@ -230,33 +270,7 @@ function oraFlattenLayers(node, result) {
 	});
 }
 
-async function oraDecode(buffer, expect) {
-	const files = await oraUnzip(buffer);
-	const stackBytes = files.get('stack.xml');
-	if (!stackBytes || new TextDecoder().decode(files.get('mimetype') || new Uint8Array()) !== 'image/openraster') throw new Error('This is not an OpenRaster file');
-	let xml;
-	try { xml = new DOMParser().parseFromString(new TextDecoder().decode(stackBytes), 'application/xml'); }
-	catch { throw new Error('OpenRaster layer metadata is invalid'); }
-	if (xml.querySelector('parsererror')) throw new Error('OpenRaster layer metadata is invalid');
-	const image = xml.documentElement;
-	const width = Number(image.getAttribute('w'));
-	const height = Number(image.getAttribute('h'));
-	if (width !== expect.width || height !== expect.height) throw new Error('OpenRaster map is ' + width + ' × ' + height + '; this editor paints ' + expect.width + ' × ' + expect.height);
-	const stack = image.querySelector('stack');
-	if (!stack) throw new Error('OpenRaster has no layer stack');
-	const layers = [];
-	oraFlattenLayers(stack, layers);
-	const masks = new Array(6).fill(null);
-	let heightLayer = null;
-	const maskPattern = /^mask\s*(?:—|–|-|:)\s*(water|sand|snow|forest|meadow|mountains)$/i;
-	for (const layer of layers) {
-		const name = layer.getAttribute('name') || '';
-		const match = name.match(maskPattern);
-		const index = match ? ORA_MATERIALS.findIndex(function (material) { return material.name === match[1].toLowerCase(); }) : -1;
-		if (index >= 0) masks[index] = await oraLoadImage(files.get(layer.getAttribute('src')), width, height, Number(layer.getAttribute('x')) || 0, Number(layer.getAttribute('y')) || 0);
-		if (/^heightmap$/i.test(name)) heightLayer = await oraLoadImage(files.get(layer.getAttribute('src')), width, height, Number(layer.getAttribute('x')) || 0, Number(layer.getAttribute('y')) || 0);
-	}
-	if (!masks.some(Boolean)) throw new Error('No named terrain masks found. Load an OpenRaster exported by Terrain Studio with layers named “Mask — Water”, etc.');
+function oraWeightsFromMasks(masks, width, height) {
 	const weights = new Uint8Array(width * height * 6);
 	const maskPixels = masks.map(function (canvas) { return canvas ? canvas.getContext('2d').getImageData(0, 0, width, height).data : null; });
 	for (let pixel = 0; pixel < width * height; pixel++) {
@@ -277,37 +291,75 @@ async function oraDecode(buffer, expect) {
 			written += weights[pixel * 6 + material];
 		}
 	}
+	return weights;
+}
+
+async function oraDecode(buffer, expect) {
+	const files = await oraUnzip(buffer);
+	const stackBytes = files.get('stack.xml');
+	if (!stackBytes || new TextDecoder().decode(files.get('mimetype') || new Uint8Array()) !== 'image/openraster') throw new Error('This is not an OpenRaster file');
+	let xml;
+	try { xml = new DOMParser().parseFromString(new TextDecoder().decode(stackBytes), 'application/xml'); }
+	catch { throw new Error('OpenRaster layer metadata is invalid'); }
+	if (xml.querySelector('parsererror')) throw new Error('OpenRaster layer metadata is invalid');
+	const image = xml.documentElement;
+	const width = Number(image.getAttribute('w'));
+	const height = Number(image.getAttribute('h'));
+	if (width !== expect.width || height !== expect.height) throw new Error('OpenRaster map is ' + width + ' × ' + height + '; this editor paints ' + expect.width + ' × ' + expect.height);
+	const stack = image.querySelector('stack');
+	if (!stack) throw new Error('OpenRaster has no layer stack');
+	const layers = [];
+	oraFlattenLayers(stack, layers);
+	const masks = new Array(6).fill(null);
+	const textureLayers = new Array(6).fill(null);
+	let heightLayer = null;
+	for (const layer of layers) {
+		const name = layer.getAttribute('name') || '';
+		const maskMatch = name.match(/^mask\s*(?:—|–|-|:)\s*(.+)$/i);
+		const maskIndex = maskMatch ? oraMaterialIndex(maskMatch[1]) : -1;
+		if (maskIndex >= 0) masks[maskIndex] = await oraLoadImage(files.get(layer.getAttribute('src')), width, height, Number(layer.getAttribute('x')) || 0, Number(layer.getAttribute('y')) || 0);
+		const textureMatch = name.match(/^texture\s*(?:—|–|-|:)\s*(.+)$/i);
+		const textureIndex = textureMatch ? oraMaterialIndex(textureMatch[1]) : -1;
+		if (textureIndex >= 0) textureLayers[textureIndex] = layer.getAttribute('src');
+		if (/^heightmap$/i.test(name)) heightLayer = await oraLoadImage(files.get(layer.getAttribute('src')), width, height, Number(layer.getAttribute('x')) || 0, Number(layer.getAttribute('y')) || 0);
+	}
+	if (!masks.some(Boolean)) throw new Error('No named terrain masks found. Load an OpenRaster exported by Terrain Studio with layers named “Mask — Water”, etc.');
+	const weights = oraWeightsFromMasks(masks, width, height);
 	let heights = new Uint8Array(width * height);
 	heights.fill(96);
 	if (heightLayer) {
 		const pixels = heightLayer.getContext('2d').getImageData(0, 0, width, height).data;
 		for (let pixel = 0; pixel < heights.length; pixel++) heights[pixel] = pixels[pixel * 4];
 	}
-	let textures = [];
-	let slots = new Array(6).fill(null);
+	let metadata = null;
+	let wrapXY = false;
 	const metadataBytes = files.get('data/mappaint.json');
 	if (metadataBytes) {
-		let metadata;
 		try { metadata = JSON.parse(new TextDecoder().decode(metadataBytes)); }
 		catch { throw new Error('Terrain Studio texture metadata is invalid'); }
-		if (metadata.format === 'terrain-studio-ora' && metadata.version === 1) {
-			if (metadata.tileSize !== expect.tileSize || !Array.isArray(metadata.materials) || metadata.materials.length !== 6) throw new Error('OpenRaster texture metadata does not match this editor');
-			const stagedTextures = await Promise.all(metadata.materials.map(async function (material, index) {
-				if (material.index !== index || material.name !== ORA_MATERIALS[index].name) throw new Error('OpenRaster texture metadata is corrupt');
-				if (!material.texture) return null;
-				const source = await oraLoadImage(files.get(material.texture), expect.tileSize, expect.tileSize, 0, 0, true);
-				if (!source) throw new Error('OpenRaster texture is missing');
-				return { name: String(material.label || ORA_MATERIALS[index].label), source: source, slot: index };
-			}));
-			textures = [];
-			stagedTextures.forEach(function (texture) {
-				if (!texture) return;
-				slots[texture.slot] = textures.length;
-				textures.push({ id: textures.length, name: texture.name, source: texture.source });
-			});
+		if (!metadata || metadata.format !== 'terrain-studio-ora') metadata = null;
+		else {
+			if (metadata.version !== 1 && metadata.version !== 2) throw new Error('OpenRaster format version ' + String(metadata.version) + ' is not supported');
+			if (!Array.isArray(metadata.materials) || metadata.materials.length !== 6) throw new Error('OpenRaster texture metadata does not match this editor');
+			wrapXY = Boolean(metadata.wrapXY);
 		}
 	}
-	return { width: width, height: height, wrapXY: false, heights: heights, weights: weights, textures: textures, slots: slots };
+	const textures = [];
+	const slots = new Array(6).fill(null);
+	for (let index = 0; index < ORA_MATERIALS.length; index++) {
+		const row = metadata ? metadata.materials[index] : null;
+		if (row && (row.index !== index || row.name !== ORA_MATERIALS[index].name)) throw new Error('OpenRaster texture metadata is corrupt');
+		let src = row && row.texture && files.has(row.texture) ? row.texture : null;
+		if (!src && textureLayers[index] && files.has(textureLayers[index])) src = textureLayers[index];
+		if (row && row.texture && !src) throw new Error('OpenRaster texture is missing');
+		// version 1 stored tiled texture layers only as a preview; its whole textures are the embedded files
+		if (!src || (metadata && metadata.version === 1 && !(row && row.texture))) continue;
+		const source = await oraTextureCanvas(files.get(src), expect.tileSize, width, height);
+		if (!source) continue;
+		slots[index] = textures.length;
+		textures.push({ id: textures.length, name: String((row && (row.assetName || row.label)) || ORA_MATERIALS[index].label), source: source });
+	}
+	return { width: width, height: height, wrapXY: wrapXY, heights: heights, weights: weights, textures: textures, slots: slots };
 }
 
-if (typeof module !== 'undefined') module.exports = { oraEncode, oraDecode, oraZip, oraUnzip, oraCrc32 };
+if (typeof module !== 'undefined') module.exports = { ORA_MATERIALS, oraEncode, oraDecode, oraZip, oraUnzip, oraCrc32, oraPngBytes, oraMaskLayer, oraTileLayer, oraLoadImage, oraTextureCanvas, oraMergedCanvas, oraWeightsFromMasks };
