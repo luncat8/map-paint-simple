@@ -1,0 +1,4 @@
+.kra
+TODO
+it should save whole textures + masks but not cut textures
+implement load - to load textures and scene from kra
