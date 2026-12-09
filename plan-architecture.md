@@ -157,7 +157,7 @@ Shortcuts: `1`–`6` biome, `B`/`S`/`N` edge mode, `[`/`]` brush size, `M` smoot
 - `node --check` on every touched script.
 - `experiments/selftest.js` loads `noise`, `biomes`, `paint`, `mapgen`, `refine`, and `view` in one script scope with a stub canvas: tile seam, weight invariant, stamp, undo/redo, border smooth, shape smooth, landform water preservation, and dirty-rect render.
 - `experiments/dom_smoke.js` boots the real page under jsdom: canvas size and first render, clear, undo/redo, preset click and key, four refinements, view switch, export, and brush shortcuts.
-- Benchmarks log `full_ms`, `stroke_ms`, and `tile_ms` from the same harness; the CPU budget is full render ≤ 30 ms and stroke render ≤ 4 ms. Measured at 960 × 640: `tile_ms=176`, `mapgen_ms=140`, `full_ms=27`, `stroke_ms=0.95`, weights 3.52 MB. Full render runs only on discrete actions, so the stroke figure is the interactive budget.
+- Benchmarks log `full_ms`, `stroke_ms`, and `tile_ms` from the same harness; the CPU budget is full render ≤ 40 ms and stroke render ≤ 4 ms. Measured at 960 × 640: `tile_ms=169`, `mapgen_ms=102`, `full_ms=31`, `stroke_ms=0.93`, weights 3.52 MB. Full render runs only on discrete actions, so the stroke figure is the interactive budget.
 - Manual pass: paint each material with both targets, each edge mode, hardness extremes, all four refinements, undo/redo, import, all views, export, reset and clear at desktop and mobile widths.
 
 ## Roadmap

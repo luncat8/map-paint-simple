@@ -137,19 +137,34 @@ check('paint.island', waterPixels > 100 && landPixels > 100, 'water=' + waterPix
 
 const center = 60 * 160 + 80;
 const meadowBefore = paint.weights[center * 6 + api.BIOME_INDEX.meadow];
+const heightBefore = paint.heights[center];
 const snapshot = paint.weights.slice();
+const heightSnapshot = paint.heights.slice();
 paint.beginStroke();
 paint.stamp(80, 60);
 paint.endStroke();
 const meadowAfter = paint.weights[center * 6 + api.BIOME_INDEX.meadow];
+const heightAfter = paint.heights[center];
 check('paint.stampDirty', paint.takeDirty() !== null);
 check('paint.stampHistory', paint.canUndo() === true);
 check('paint.stampBiome', meadowAfter > meadowBefore + 20, 'before=' + meadowBefore + ' after=' + meadowAfter);
+check('paint.stampHeight', heightAfter !== heightBefore && Math.abs(heightAfter - 96) <= Math.abs(heightBefore - 96), 'before=' + heightBefore + ' after=' + heightAfter);
 
 paint.undo();
-check('paint.undo', paint.weights.every(function (value, index) { return value === snapshot[index]; }));
+check('paint.undo', paint.weights.every(function (value, index) { return value === snapshot[index]; }) && paint.heights.every(function (value, index) { return value === heightSnapshot[index]; }));
 paint.redo();
 check('paint.redo', paint.weights[center * 6 + api.BIOME_INDEX.meadow] > meadowBefore + 20);
+
+const hardPixel = 20 * 160 + 20;
+paint.setMode('none');
+paint.beginStroke();
+paint.stamp(20, 20);
+paint.endStroke();
+const hardWeight = paint.weights[hardPixel * 6 + api.BIOME_INDEX.meadow];
+check('paint.hardHeight', paint.heights[hardPixel] === 96, 'height=' + paint.heights[hardPixel]);
+check('paint.hardWeight', hardWeight === 255, 'weight=' + hardWeight);
+paint.undo();
+paint.setMode('blend');
 
 const refine = api.refineCreate(paint);
 const blendedBefore = blendedPixels(paint.weights);
