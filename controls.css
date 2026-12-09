@@ -114,6 +114,22 @@
 	transform: translateX(12px);
 }
 
+.height-level-toggle {
+	margin-top: 9px;
+}
+
+.height-level-control {
+	margin-top: 11px;
+}
+
+.height-level-control:has(.range-input:disabled) {
+	opacity: .48;
+}
+
+.range-input:disabled {
+	cursor: not-allowed;
+}
+
 .range-control {
 	margin-top: 17px;
 }

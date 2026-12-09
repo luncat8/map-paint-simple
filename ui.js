@@ -35,6 +35,9 @@ function uiInit(app) {
 		activeDot: $('activeMaterialDot'),
 		sizeInput: $('brushSize'),
 		sizeOutput: $('brushSizeValue'),
+		fixedHeight: $('fixedHeight'),
+		heightLevelInput: $('heightLevel'),
+		heightLevelOutput: $('heightLevelValue'),
 		hardnessInput: $('brushHardness'),
 		hardnessOutput: $('brushHardnessValue'),
 		flowInput: $('brushStrength'),
@@ -60,6 +63,8 @@ function uiInit(app) {
 	$('smoothHeight').addEventListener('click', handleSmoothHeight);
 	uiRefs.textureFile.addEventListener('change', handleTextureFile);
 	uiRefs.sizeInput.addEventListener('input', handleSizeInput);
+	uiRefs.fixedHeight.addEventListener('change', handleFixedHeightChange);
+	uiRefs.heightLevelInput.addEventListener('input', handleHeightLevelInput);
 	uiRefs.hardnessInput.addEventListener('input', handleHardnessInput);
 	uiRefs.flowInput.addEventListener('input', handleFlowInput);
 	uiRefs.paintTexture.addEventListener('change', function () {
@@ -74,9 +79,12 @@ function uiInit(app) {
 	app.paint.setBrushListener(syncSize);
 	uiRefs.paintTexture.checked = app.paint.brush.texture;
 	uiRefs.paintHeight.checked = app.paint.brush.height;
+	uiRefs.fixedHeight.checked = app.paint.brush.customHeight;
+	uiRefs.heightLevelInput.disabled = !uiRefs.fixedHeight.checked;
 	uiRefs.hardnessInput.value = Math.round(app.paint.brush.hardness * 100);
 	uiRefs.flowInput.value = Math.round(app.paint.brush.flow * 100);
 	syncSize(app.paint.brush.size);
+	syncHeightLevel(app.paint.heightTarget());
 	syncHardness(uiRefs.hardnessInput.value);
 	syncFlow(uiRefs.flowInput.value);
 	applyBlendState(app.paint.brush.mode);
@@ -118,6 +126,10 @@ function updateSelectedPreset() {
 	uiRefs.textureStatus.textContent = imported
 		? 'Repeats seamlessly on ' + uiApp.biomes.defs[index].label + '.'
 		: 'Adds a repeating texture to the active terrain.';
+	if (!uiRefs.fixedHeight.checked) {
+		uiApp.paint.setHeightLevel(uiApp.paint.heightTarget());
+		syncHeightLevel(uiApp.paint.heightTarget());
+	}
 }
 
 function handleViewClick(event) {
@@ -156,6 +168,26 @@ function syncSize(value) {
 	uiRefs.sizeInput.value = size;
 	uiRefs.sizeOutput.textContent = size + ' px';
 	updateRangeFill(uiRefs.sizeInput);
+}
+
+function handleFixedHeightChange(event) {
+	const enabled = event.currentTarget.checked;
+	uiApp.paint.setCustomHeight(enabled);
+	uiRefs.heightLevelInput.disabled = !enabled;
+	if (!enabled) uiApp.paint.setHeightLevel(uiApp.paint.heightTarget());
+	syncHeightLevel(enabled ? uiApp.paint.heightTarget() : uiApp.paint.brush.heightLevel);
+}
+
+function handleHeightLevelInput(event) {
+	uiApp.paint.setHeightLevel(event.currentTarget.value);
+	syncHeightLevel(uiApp.paint.heightTarget());
+}
+
+function syncHeightLevel(value) {
+	const level = Math.round(value);
+	uiRefs.heightLevelInput.value = level;
+	uiRefs.heightLevelOutput.textContent = String(level);
+	updateRangeFill(uiRefs.heightLevelInput);
 }
 
 function handleHardnessInput(event) {

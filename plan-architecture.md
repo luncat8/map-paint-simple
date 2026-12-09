@@ -81,7 +81,7 @@ One disc stamp, distance-sampled along the pointer path at 22% of the radius.
 - **blend** scales every non-selected weight by `1 - opacity` and gives the remainder to the selected biome, which is exactly a normalized lerp and keeps the sum at 255.
 - **spread** multiplies the normalized distance by `0.72 + 0.56 * hash(x, y)`, so the outline dissolves into irregular islands. The hash is deterministic: the same stroke is reproducible and undo-safe.
 - **hard** writes the one-hot mask inside the disc and ignores hardness and flow.
-- **height** moves elevation toward the material's default elevation by the same opacity. Hard mode assigns the default directly.
+- **height** moves elevation toward the active target by the same opacity. By default, the target is the selected material's elevation; a fixed-height option instead uses an explicit 0–255 level, independent of material selection. With texture painting disabled, this is a height-only flatten brush. Hard mode assigns the target directly.
 
 The brush cursor is a DOM ring scaled to the map footprint, not drawn into the map. It never pollutes export.
 
@@ -132,7 +132,7 @@ The palette shows the real generated tile as each biome's thumbnail, not a flat 
 Controls are grouped by the field they edit:
 
 - **Materials** — six biome cards, texture import, clear, reset.
-- **Brush** — texture and height targets, size, hardness, flow.
+- **Brush** — texture and height targets, size, hardness, flow, and an optional fixed 0–255 elevation target. Material elevation remains the default; disable texture to flatten height alone.
 - **Edge behaviour** — blend, spread, no blend, with one-line explanations.
 - **Refine** — smooth biome borders, smooth shape, smooth landform, smooth heightmap.
 - **Canvas** — preview, texture, height views; undo, redo, export.
@@ -157,15 +157,13 @@ Shortcuts: `1`–`6` biome, `B`/`S`/`N` edge mode, `[`/`]` brush size, `M` smoot
 ## Validation
 
 - `node --check` on every touched script.
-- `experiments/selftest.js` loads `noise`, `biomes`, `paint`, `mapgen`, `refine`, and `view` in one script scope with a stub canvas: tile seam, weight invariant, stamp, undo/redo, border smooth, shape smooth, landform water preservation, and dirty-rect render.
+- `experiments/selftest.js` loads `noise`, `biomes`, `paint`, `mapgen`, `refine`, and `view` in one script scope with a stub canvas: tile seam, weight invariant, material and fixed-height brush isolation, target clamping, undo/redo, border smooth, shape smooth, landform water preservation, and dirty-rect render.
 - `experiments/dom_smoke.js` boots the real page under jsdom: canvas size and first render, clear, undo/redo, preset click and key, four refinements, view switch, export, and brush shortcuts.
 - Benchmarks log `full_ms`, `stroke_ms`, and `tile_ms` from the same harness; the CPU budget is full render ≤ 40 ms and stroke render ≤ 4 ms. Measured at 960 × 640: `tile_ms=169`, `mapgen_ms=102`, `full_ms=31`, `stroke_ms=0.93`, weights 3.52 MB. Full render runs only on discrete actions, so the stroke figure is the interactive budget.
-- Manual pass: paint each material with both targets, each edge mode, hardness extremes, all four refinements, undo/redo, import, all views, export immediately after painting (including raw height), reset and clear at desktop and mobile widths.
+- Manual pass: paint each material with both targets, each edge mode, hardness extremes, fixed-height-only painting at low/high levels, all four refinements, undo/redo, import, all views, export immediately after painting (including raw height), reset and clear at desktop and mobile widths.
 
 ## Roadmap
 
-1. **Editing correctness** — enforce one active painting pointer; make immediate PNG export include pending edits and keep height output unlit. Protect both contracts with regression checks.
-2. **Layer independence** — add a height-only flatten brush with an explicit 0–255 level, independent of the selected biome. Keep the current material elevation as the default and test field isolation and undo before adding raise/lower, terrace, or ridge tools.
-3. **Zoom and pan** — keep the transform in the view and painting in map space; preserve map-resolution export.
-4. **Performance and game export** — measure small and maximum strokes, full redraws, refinement and export on desktop and mobile. Report median and tail latencies before considering larger maps or a GPU renderer. Add per-layer PNGs and a compact runtime weight export as needed; neither is a project format.
-5. **Deferred / low priority: project save/load** — revisit editable project files, imported tile persistence, and new-map size presets after core editing workflows are stable. Define the project format and import history policy then; neither is a prerequisite for editing or PNG export.
+1. **Zoom and pan** — keep the transform in the view and painting in map space; preserve map-resolution export.
+2. **Performance and game export** — measure small and maximum strokes, full redraws, refinement and export on desktop and mobile. Report median and tail latencies before considering larger maps or a GPU renderer. Add per-layer PNGs and a compact runtime weight export as needed; neither is a project format.
+3. **Deferred / low priority: project save/load** — revisit editable project files, imported tile persistence, and new-map size presets after core editing workflows are stable. Define the project format and import history policy then; neither is a prerequisite for editing or PNG export.

@@ -59,7 +59,9 @@ function paintCreate(width, height, biomes) {
 		mode: PAINT_MODE_BLEND,
 		biome: biomes.index.meadow,
 		texture: true,
-		height: true
+		height: true,
+		customHeight: false,
+		heightLevel: biomes.defs[biomes.index.meadow].elevation
 	};
 	const dirty = { x0: 0, y0: 0, x1: 0, y1: 0 };
 	const dirtyOut = { x0: 0, y0: 0, x1: 0, y1: 0 };
@@ -173,7 +175,7 @@ function paintCreate(width, height, biomes) {
 		const inner = brush.mode === PAINT_MODE_HARD ? 1 : brush.hardness;
 		const featherRange = 1 - inner;
 		const opacityBase = brush.mode === PAINT_MODE_HARD ? 1 : brush.flow * (spread ? .14 : .18);
-		const targetHeight = biomes.defs[brush.biome].elevation;
+		const targetHeight = brush.customHeight ? brush.heightLevel : biomes.defs[brush.biome].elevation;
 		for (let y = top; y <= bottom; y++) {
 			const dy = y - centerY;
 			const row = y * width;
@@ -274,6 +276,16 @@ function paintCreate(width, height, biomes) {
 			if (target === 'texture') brush.texture = enabled;
 			if (target === 'height') brush.height = enabled;
 		},
+		setCustomHeight: function (enabled) {
+			brush.customHeight = Boolean(enabled);
+		},
+		setHeightLevel: function (value) {
+			brush.heightLevel = Math.max(0, Math.min(255, Math.round(Number(value))));
+		},
+		heightTarget: function () {
+			return brush.customHeight ? brush.heightLevel : biomes.defs[brush.biome].elevation;
+		},
+
 		footprint: function () {
 			return brush.size * (brush.mode === PAINT_MODE_SPREAD ? 1.38 : 1);
 		},

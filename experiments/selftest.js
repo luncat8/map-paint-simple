@@ -135,6 +135,35 @@ for (let pixel = 0; pixel < paint.count; pixel++) {
 check('paint.weightSum', weightBugs === 0, 'bad=' + weightBugs);
 check('paint.island', waterPixels > 100 && landPixels > 100, 'water=' + waterPixels + ' land=' + landPixels);
 
+const fixedPaint = api.paintCreate(32, 32, biomes);
+const fixedWeights = fixedPaint.weights.slice();
+fixedPaint.setTarget('texture', false);
+fixedPaint.setBrushSize(8);
+fixedPaint.setCustomHeight(true);
+fixedPaint.setHeightLevel(300);
+check('paint.heightLevelClamp', fixedPaint.heightTarget() === 255);
+fixedPaint.setHeightLevel(77);
+fixedPaint.setMode('none');
+fixedPaint.beginStroke();
+fixedPaint.stamp(16, 16);
+fixedPaint.endStroke();
+check('paint.fixedHeightOnly', fixedPaint.heights[16 * 32 + 16] === 77 && fixedPaint.weights.every(function (value, index) { return value === fixedWeights[index]; }));
+fixedPaint.setBiome(api.BIOME_INDEX.snow);
+fixedPaint.beginStroke();
+fixedPaint.stamp(25, 25);
+fixedPaint.endStroke();
+check('paint.fixedHeightIndependent', fixedPaint.heights[25 * 32 + 25] === 77);
+fixedPaint.undo();
+check('paint.fixedHeightUndo', fixedPaint.heights[25 * 32 + 25] === 0 && fixedPaint.heights[16 * 32 + 16] === 77);
+fixedPaint.setCustomHeight(false);
+fixedPaint.setBiome(api.BIOME_INDEX.mountains);
+fixedPaint.beginStroke();
+fixedPaint.stamp(8, 8);
+fixedPaint.endStroke();
+check('paint.materialHeightDefault', fixedPaint.heightTarget() === biomes.defs[api.BIOME_INDEX.mountains].elevation && fixedPaint.heights[8 * 32 + 8] === fixedPaint.heightTarget());
+fixedPaint.undo();
+check('paint.materialHeightUndo', fixedPaint.heights[8 * 32 + 8] === 0);
+
 const center = 60 * 160 + 80;
 const meadowBefore = paint.weights[center * 6 + api.BIOME_INDEX.meadow];
 const heightBefore = paint.heights[center];
