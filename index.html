@@ -1,11 +1,213 @@
-<!DOCTYPE html>
+<!doctype html>
+<!-- owns: Terrain Studio document structure and asset load order -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>/title>
+<meta name="theme-color" content="#f2f4f0">
+<title>Terrain Studio — Map painter</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="materials.css">
+<link rel="stylesheet" href="canvas.css">
+<link rel="stylesheet" href="controls.css">
+<link rel="stylesheet" href="responsive.css">
 </head>
 <body>
-<canvas id="canv"></canvas>
+<div id="studio" class="studio-shell">
+	<header class="topbar">
+		<a class="brand" href="#" aria-label="Terrain Studio home">
+			<span class="brand-mark" aria-hidden="true">
+				<svg viewBox="0 0 36 36" fill="none"><path d="M4 23.7C8.3 18 11 13.2 18 12.8c6.1-.4 8.6 3.3 14 3.3M4 29.5c4.2-4.3 7.2-7.2 13.7-7.4 6.7-.3 9.8 2.4 14.3 2.4M9.4 7.8c2.7-2 5.5-3 8.8-3 4.1 0 7.3 1.6 9.7 4.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18" cy="18" r="16.5" stroke="currentColor" stroke-width="1.5"/></svg>
+			</span>
+			<span class="brand-copy"><strong>Terrain <i>Studio</i></strong><small>MAP COMPOSER</small></span>
+		</a>
+		<div class="project-title">
+			<span class="project-kicker">CURRENT PROJECT</span>
+			<strong>Untitled island</strong>
+			<span class="project-size">960 <b>×</b> 640</span>
+		</div>
+		<div class="topbar-actions">
+			<div class="history-actions" role="group" aria-label="History">
+				<button id="undoButton" class="history-button" type="button" aria-label="Undo" title="Undo (Ctrl/⌘ Z)" disabled>
+					<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.2 6.5 3.8 9.7l3.4 3.1M4.2 9.7h6.2a5 5 0 0 1 5 5"/></svg><span>Undo</span>
+				</button>
+				<button id="redoButton" class="history-button" type="button" aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)" disabled>
+					<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.8 6.5 3.4 3.2-3.4 3.1m3-3.1H9.6a5 5 0 0 0-5 5"/></svg><span>Redo</span>
+				</button>
+			</div>
+			<button id="exportButton" class="export-button" type="button">
+				<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2v8.3m0 0 3.2-3.2M10 11.5 6.8 8.3M4.2 12.8v3h11.6v-3"/></svg>
+				<span>Export PNG</span>
+			</button>
+		</div>
+	</header>
+
+	<main class="workspace">
+		<aside class="panel materials-panel" aria-label="Terrain materials">
+			<div class="panel-heading">
+				<div><p class="eyebrow">01 / MATERIALS</p><h1>Choose terrain</h1></div>
+				<span class="count-badge">06</span>
+			</div>
+			<div class="preset-grid" role="group" aria-label="Terrain presets">
+				<button class="preset-card" data-preset="water" type="button" aria-pressed="false">
+					<span class="preset-swatch swatch-water"><i></i></span><span class="preset-name">Water</span><span class="preset-check" aria-hidden="true">✓</span>
+				</button>
+				<button class="preset-card" data-preset="sand" type="button" aria-pressed="false">
+					<span class="preset-swatch swatch-sand"><i></i></span><span class="preset-name">Sand</span><span class="preset-check" aria-hidden="true">✓</span>
+				</button>
+				<button class="preset-card" data-preset="snow" type="button" aria-pressed="false">
+					<span class="preset-swatch swatch-snow"><i></i></span><span class="preset-name">Snow</span><span class="preset-check" aria-hidden="true">✓</span>
+				</button>
+				<button class="preset-card" data-preset="forest" type="button" aria-pressed="false">
+					<span class="preset-swatch swatch-forest"><i></i></span><span class="preset-name">Forest hills</span><span class="preset-check" aria-hidden="true">✓</span>
+				</button>
+				<button class="preset-card is-active" data-preset="meadow" type="button" aria-pressed="true">
+					<span class="preset-swatch swatch-meadow"><i></i></span><span class="preset-name">Meadow</span><span class="preset-check" aria-hidden="true">✓</span>
+				</button>
+				<button class="preset-card" data-preset="mountains" type="button" aria-pressed="false">
+					<span class="preset-swatch swatch-mountains"><i></i></span><span class="preset-name">Mountains</span><span class="preset-check" aria-hidden="true">✓</span>
+				</button>
+			</div>
+
+			<div class="material-selection">
+				<span class="selection-dot" id="activeMaterialDot" aria-hidden="true"></span>
+				<div><small>ACTIVE BRUSH</small><strong id="activeTerrainName">Meadow</strong></div>
+				<span class="selection-swatch" aria-hidden="true">↗</span>
+			</div>
+
+			<div class="panel-divider"></div>
+
+			<section class="texture-section" aria-labelledby="textureTitle">
+				<div class="section-heading">
+					<div><p class="eyebrow">02 / CUSTOM</p><h2 id="textureTitle">Texture source</h2></div>
+					<span class="upload-mark" aria-hidden="true">
+						<svg viewBox="0 0 20 20"><path d="M10 13V4m0 0L6.8 7.2M10 4l3.2 3.2M4 12.8v2.9h12v-2.9"/></svg>
+					</span>
+				</div>
+				<label class="import-card" for="textureFile">
+					<span class="import-icon" aria-hidden="true">
+						<svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="3"/><circle cx="9" cy="9" r="1.6"/><path d="m5 17 4.7-4.3 3.2 2.7 2.3-2 3.8 3.6"/></svg>
+					</span>
+					<span class="import-copy"><strong id="textureFileName">Import texture</strong><small>PNG, JPG or WebP</small></span>
+					<span class="import-plus" aria-hidden="true">+</span>
+				</label>
+				<input id="textureFile" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp">
+				<p id="textureStatus" class="helper-text">Adds a repeating texture to the active terrain.</p>
+			</section>
+
+			<div class="panel-fill"></div>
+			<button id="resetButton" class="reset-button" type="button">
+				<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 7.2A6.3 6.3 0 1 1 4 11m.5-3.8H8m-3.5 0V4.7"/></svg>
+				<span>Reset island</span>
+			</button>
+		</aside>
+
+		<section class="workarea" aria-label="Map canvas">
+			<div class="canvas-toolbar">
+				<div class="canvas-project">
+					<span class="live-indicator" aria-hidden="true"></span>
+					<div><strong>Island study</strong><small>Canvas <b>·</b> 960 × 640</small></div>
+				</div>
+				<div class="view-controls">
+					<span class="view-label">VIEW</span>
+					<div class="view-switch" role="group" aria-label="Canvas view">
+						<button class="view-button is-active" data-view="preview" type="button" aria-pressed="true">Preview</button>
+						<button class="view-button" data-view="texture" type="button" aria-pressed="false">Texture</button>
+						<button class="view-button" data-view="height" type="button" aria-pressed="false">Height</button>
+					</div>
+				</div>
+			</div>
+			<div class="canvas-stage">
+				<div class="canvas-frame" id="canvasFrame">
+					<canvas id="mapCanvas" width="960" height="640" aria-label="Paint a terrain map. Drag on the canvas to draw."></canvas>
+					<div id="brushCursor" class="brush-cursor" aria-hidden="true"></div>
+				</div>
+			</div>
+			<div class="canvas-footer">
+				<div class="paint-hint"><span class="hint-mouse" aria-hidden="true">◉</span><span>Drag to paint</span><i></i><span>Scroll to resize</span></div>
+				<div class="canvas-view-status"><span id="viewStatus">Composite view</span><i></i><span>100%</span></div>
+			</div>
+		</section>
+
+		<aside class="panel settings-panel" aria-label="Brush and refinement settings">
+			<section class="brush-section">
+				<div class="panel-heading compact-heading">
+					<div><p class="eyebrow">03 / BRUSH</p><h2>Paint setup</h2></div>
+					<span class="brush-mark" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="m4 14.8 8.9-8.9 3.1 3.1-8.9 8.9H4v-3.1ZM11.5 7.3l1.2-1.2a2.2 2.2 0 0 1 3.1 3.1l-1.2 1.2"/></svg></span>
+				</div>
+				<div class="target-list">
+					<label class="target-row" for="paintTexture">
+						<span class="target-icon texture-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 6.2c2.3-2.4 4.7-2.4 7 0s4.7 2.4 7 0M3 10c2.3-2.4 4.7-2.4 7 0s4.7 2.4 7 0m-14 3.8c2.3-2.4 4.7-2.4 7 0s4.7 2.4 7 0"/></svg></span>
+						<span class="target-copy"><strong>Texture</strong><small>Terrain material</small></span>
+						<input id="paintTexture" type="checkbox" checked>
+						<span class="toggle-track" aria-hidden="true"></span>
+					</label>
+					<label class="target-row" for="paintHeight">
+						<span class="target-icon height-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="m3 15 4-4 2.5 2.5L14.8 8l2.2 2.2M3 4.5h14"/></svg></span>
+						<span class="target-copy"><strong>Heightmap</strong><small>Elevation data</small></span>
+						<input id="paintHeight" type="checkbox" checked>
+						<span class="toggle-track" aria-hidden="true"></span>
+					</label>
+				</div>
+
+				<div class="range-control">
+					<div class="range-heading"><label for="brushSize">Brush size</label><output id="brushSizeValue" for="brushSize">66 px</output></div>
+					<input id="brushSize" class="range-input size-range" type="range" min="16" max="180" value="66">
+					<div class="range-ends"><span>16</span><span>180 px</span></div>
+				</div>
+				<div class="range-control strength-control">
+					<div class="range-heading"><label for="brushStrength">Strength</label><output id="brushStrengthValue" for="brushStrength">72%</output></div>
+					<input id="brushStrength" class="range-input strength-range" type="range" min="10" max="100" value="72">
+					<div class="range-ends"><span>Subtle</span><span>Strong</span></div>
+				</div>
+			</section>
+
+			<div class="panel-divider"></div>
+
+			<section class="edge-section" aria-labelledby="edgeTitle">
+				<div class="section-heading edge-heading">
+					<div><p class="eyebrow">04 / EDGE BEHAVIOUR</p><h2 id="edgeTitle">Blend mode</h2></div>
+				</div>
+				<div class="blend-switch" role="group" aria-label="Brush edge behaviour">
+					<button class="blend-button is-active" data-blend-mode="blend" type="button" aria-pressed="true">Blend</button>
+					<button class="blend-button" data-blend-mode="spread" type="button" aria-pressed="false">Spread</button>
+					<button class="blend-button" data-blend-mode="none" type="button" aria-pressed="false">No blend</button>
+				</div>
+				<p id="blendDescription" class="mode-description">Softly mixes new terrain into the existing edge.</p>
+			</section>
+
+			<div class="panel-divider refine-divider"></div>
+
+			<section class="refine-section" aria-labelledby="refineTitle">
+				<div class="section-heading refine-heading">
+					<div><p class="eyebrow">05 / FINISHING</p><h2 id="refineTitle">Refine map</h2></div>
+				</div>
+				<button id="smoothBiomes" class="refine-button" type="button">
+					<span class="refine-icon biome-refine" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="7" cy="7" r="3.1"/><circle cx="13" cy="13" r="3.1"/><path d="m9.2 9.2 1.6 1.6"/></svg></span>
+					<span class="refine-copy"><strong>Smooth biome borders</strong><small>Blend adjacent materials</small></span>
+					<span class="refine-arrow" aria-hidden="true">↗</span>
+				</button>
+				<button id="smoothLand" class="refine-button" type="button">
+					<span class="refine-icon land-refine" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 14.8 8 9l3.1 3.2 2.5-2.8 3.4 5.4M3 17h14"/></svg></span>
+					<span class="refine-copy"><strong>Smooth landform</strong><small>Shape only · water untouched</small></span>
+					<span class="refine-arrow" aria-hidden="true">↗</span>
+				</button>
+				<button id="smoothHeight" class="refine-button" type="button">
+					<span class="refine-icon height-refine" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 13.5c2.3-5.7 4.6-5.7 7 0s4.7 5.7 7 0M3 17h14"/></svg></span>
+					<span class="refine-copy"><strong>Smooth heightmap</strong><small>Soften all elevation values</small></span>
+					<span class="refine-arrow" aria-hidden="true">↗</span>
+				</button>
+			</section>
+
+			<div class="panel-fill"></div>
+			<div class="settings-footnote"><span class="footnote-dot" aria-hidden="true"></span><span>Texture and height paint together by default</span></div>
+		</aside>
+	</main>
+	<div id="toast" class="toast" role="status" aria-live="polite"></div>
+</div>
+<script src="textures.js"></script>
+<script src="terrain.js"></script>
+<script src="ui.js"></script>
+<script src="main.js"></script>
 </body>
 </html>

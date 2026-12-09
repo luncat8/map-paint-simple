@@ -51,8 +51,16 @@ getObj().data().action()
 - relevance is decided from head -12. never read a full file just to learn what it is.
 
 - keep this map updated when ownership changes:
-	main.js — owns boot/wiring only. edit for load order, boot, wiring.
-	ui.js — owns <ui concern>. edit for <ui changes>.
+	index.html — owns document structure and asset load order. edit for app shell and loading.
+	main.js — owns app root, shared APIs, and boot order. edit for startup wiring.
+	textures.js — owns procedural materials and seamless image imports. edit for tile generation and import.
+	terrain.js — owns map pixels, brush behavior, rendering, history, and PNG export. edit for terrain actions.
+	ui.js — owns terrain controls, status feedback, and shortcuts. edit for editor interactions.
+	styles.css — owns shared theme, shell, and top-level layout. edit for base presentation.
+	materials.css — owns palette, material picker, and texture import card. edit for terrain selection styling.
+	canvas.css — owns canvas workspace and view toolbar styling. edit for the drawing stage.
+	controls.css — owns brush and refinement control styling. edit for settings components.
+	responsive.css — owns breakpoints and reduced-motion rules. edit for responsive layout.
 - new code goes to its owner, never appended "because the file is already there". no owner exists -> new file + header + map entry.
 - Keep files under ~600 lines where practical. Go beyond that only with a reason
 - moves are pure moves: contiguous ranges, snap to enclosing declarations, no behavior change.

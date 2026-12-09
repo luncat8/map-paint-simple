@@ -1,0 +1,347 @@
+/* owns: terrain palette, material picker, and texture import card */
+.preset-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.preset-card {
+	position: relative;
+	display: grid;
+	min-width: 0;
+	gap: 7px;
+	padding: 6px 6px 8px;
+	border: 1px solid #e9ede8;
+	border-radius: 10px;
+	background: #fff;
+	text-align: left;
+	cursor: pointer;
+	transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease, background .16s ease;
+}
+
+.preset-card:hover {
+	transform: translateY(-1px);
+	border-color: #bdcfc0;
+	box-shadow: 0 3px 10px rgba(47, 62, 51, .07);
+}
+
+.preset-card.is-active {
+	border-color: #6f9276;
+	background: #fbfdf9;
+	box-shadow: 0 0 0 2px rgba(88, 131, 96, .1);
+}
+
+.preset-swatch {
+	position: relative;
+	display: block;
+	height: 56px;
+	overflow: hidden;
+	border-radius: 6px;
+	background-color: #7aa88d;
+}
+
+.preset-swatch::before,
+.preset-swatch::after,
+.preset-swatch i {
+	position: absolute;
+	content: "";
+}
+
+.preset-swatch::before {
+	inset: 0;
+	opacity: .62;
+	background-size: 19px 19px;
+	background-image: radial-gradient(circle at 6px 6px, rgba(255,255,255,.3) 0 1.4px, transparent 1.8px), radial-gradient(circle at 15px 14px, rgba(24,43,32,.14) 0 1.5px, transparent 2px);
+}
+
+.preset-swatch::after {
+	width: 48px;
+	height: 23px;
+	right: -7px;
+	bottom: 7px;
+	border-radius: 60% 40% 30% 70%;
+	background: rgba(255,255,255,.18);
+	transform: rotate(-17deg);
+}
+
+.preset-swatch i {
+	z-index: 1;
+	width: 35px;
+	height: 13px;
+	left: 12px;
+	bottom: 12px;
+	border-radius: 60% 45% 50% 35%;
+	background: rgba(20, 44, 33, .13);
+	transform: rotate(9deg);
+}
+
+.swatch-water {
+	background: linear-gradient(145deg, #7bb8c6, #468b9b 55%, #376f84);
+}
+
+.swatch-water::before {
+	background-image: repeating-linear-gradient(170deg, transparent 0 8px, rgba(238,249,241,.24) 9px 10px, transparent 11px 17px);
+}
+
+.swatch-sand {
+	background: linear-gradient(135deg, #d7c293, #b8a576 70%, #a49168);
+}
+
+.swatch-sand::before {
+	background-image: radial-gradient(circle, rgba(99,76,45,.22) 0 1px, transparent 1.6px), radial-gradient(circle, rgba(255,250,224,.42) 0 1px, transparent 1.5px);
+	background-position: 0 0, 8px 7px;
+	background-size: 13px 12px;
+}
+
+.swatch-snow {
+	background: linear-gradient(145deg, #f6f5e9, #cddcd8 75%, #aabfbd);
+}
+
+.swatch-snow::after {
+	background: rgba(255,255,255,.6);
+}
+
+.swatch-forest {
+	background: linear-gradient(150deg, #537c60, #315744 60%, #1f483f);
+}
+
+.swatch-forest::before {
+	background-image: radial-gradient(ellipse at 30% 40%, rgba(186,207,151,.37) 0 2px, transparent 4px), radial-gradient(ellipse at 70% 72%, rgba(16,50,43,.5) 0 3px, transparent 6px);
+	background-size: 18px 15px, 22px 20px;
+}
+
+.swatch-meadow {
+	background: linear-gradient(145deg, #a4c38b, #6d9f70 55%, #477b62);
+}
+
+.swatch-meadow::before {
+	background-image: repeating-linear-gradient(115deg, transparent 0 7px, rgba(242,246,207,.22) 8px 9px, transparent 10px 15px);
+}
+
+.swatch-mountains {
+	background: linear-gradient(145deg, #a9b8af, #798c82 47%, #536c65);
+}
+
+.swatch-mountains::before {
+	background-image: repeating-linear-gradient(155deg, transparent 0 8px, rgba(245,245,227,.27) 9px 10px, transparent 11px 17px);
+}
+
+.preset-name {
+	padding-left: 3px;
+	color: #53615a;
+	font-size: 10px;
+	font-weight: 650;
+	letter-spacing: -.01em;
+	white-space: nowrap;
+}
+
+.preset-check {
+	position: absolute;
+	top: 9px;
+	right: 9px;
+	display: grid;
+	width: 17px;
+	height: 17px;
+	place-items: center;
+	border: 1px solid rgba(255,255,255,.75);
+	border-radius: 50%;
+	background: rgba(255,255,255,.78);
+	color: #3f6a4e;
+	font-size: 10px;
+	font-weight: 800;
+	opacity: 0;
+	transform: scale(.75);
+	transition: opacity .15s ease, transform .15s ease;
+}
+
+.preset-card.is-active .preset-check {
+	opacity: 1;
+	transform: scale(1);
+}
+
+.material-selection {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-top: 16px;
+	padding: 10px;
+	border: 1px solid #edf0ec;
+	border-radius: 9px;
+	background: #fbfcfa;
+}
+
+.selection-dot {
+	width: 10px;
+	height: 10px;
+	flex: 0 0 auto;
+	border: 2px solid white;
+	border-radius: 50%;
+	background: #88ad7d;
+	box-shadow: 0 0 0 1px rgba(72,108,78,.2);
+}
+
+.material-selection > div {
+	display: grid;
+	gap: 2px;
+	flex: 1;
+}
+
+.material-selection small {
+	color: #93a097;
+	font-size: 7px;
+	font-weight: 750;
+	letter-spacing: .12em;
+}
+
+.material-selection strong {
+	font-size: 11px;
+	font-weight: 670;
+}
+
+.selection-swatch {
+	color: #a5b0a8;
+	font-size: 15px;
+}
+
+.panel-divider {
+	height: 1px;
+	flex: 0 0 auto;
+	margin: 17px 0;
+	background: var(--line);
+}
+
+.section-heading {
+	margin-bottom: 12px;
+}
+
+.section-heading h2 {
+	font-size: 14px;
+}
+
+.upload-mark,
+.brush-mark {
+	display: grid;
+	width: 28px;
+	height: 28px;
+	place-items: center;
+	border-radius: 8px;
+	background: #f3f6f2;
+	color: #6b8670;
+}
+
+.upload-mark svg,
+.brush-mark svg {
+	width: 16px;
+	height: 16px;
+}
+
+.import-card {
+	display: flex;
+	min-height: 62px;
+	align-items: center;
+	gap: 9px;
+	padding: 9px;
+	border: 1px dashed #cfd9ce;
+	border-radius: 9px;
+	background: #fbfcfa;
+	cursor: pointer;
+	transition: border-color .15s ease, background .15s ease;
+}
+
+.import-card:hover {
+	border-color: #7e9b80;
+	background: #f6faf5;
+}
+
+.import-icon {
+	display: grid;
+	width: 34px;
+	height: 34px;
+	flex: 0 0 auto;
+	place-items: center;
+	border-radius: 8px;
+	background: #edf3ec;
+	color: #67876a;
+}
+
+.import-icon svg {
+	width: 19px;
+	height: 19px;
+}
+
+.import-copy {
+	display: grid;
+	min-width: 0;
+	gap: 3px;
+	flex: 1;
+}
+
+.import-copy strong {
+	overflow: hidden;
+	color: #48564d;
+	font-size: 10px;
+	font-weight: 680;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.import-copy small {
+	color: #9aa59d;
+	font-size: 9px;
+}
+
+.import-plus {
+	color: #89978b;
+	font-size: 18px;
+	font-weight: 350;
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+.helper-text {
+	margin: 8px 1px 0;
+	color: #909b94;
+	font-size: 9px;
+	line-height: 1.5;
+}
+
+.panel-fill {
+	flex: 1 0 14px;
+}
+
+.reset-button {
+	display: flex;
+	min-height: 36px;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	border: 1px solid #e9ede8;
+	border-radius: 8px;
+	background: #fff;
+	color: #77837b;
+	font-size: 10px;
+	font-weight: 650;
+	transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+
+.reset-button:hover {
+	border-color: #d2ddd1;
+	background: #f8faf7;
+	color: var(--green-dark);
+}
+
+.reset-button svg {
+	width: 15px;
+	height: 15px;
+}
+

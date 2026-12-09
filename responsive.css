@@ -1,0 +1,277 @@
+/* owns: responsive layouts and reduced-motion behavior */
+@media (max-width: 1160px) {
+	.workspace {
+		grid-template-columns: 225px minmax(340px, 1fr) 258px;
+		gap: 12px;
+		padding-right: 12px;
+		padding-left: 12px;
+	}
+
+	.panel {
+		padding-right: 14px;
+		padding-left: 14px;
+	}
+
+	.settings-panel {
+		padding-right: 13px;
+		padding-left: 13px;
+	}
+
+	.preset-swatch {
+		height: 49px;
+	}
+}
+
+@media (max-width: 960px) {
+	.topbar {
+		padding-right: 18px;
+		padding-left: 18px;
+	}
+
+	.workspace {
+		height: auto;
+		min-height: calc(100vh - 72px);
+		grid-template-columns: minmax(205px, 235px) minmax(0, 1fr);
+		align-items: start;
+	}
+
+	.workarea {
+		min-height: 560px;
+	}
+
+	.canvas-frame {
+		width: min(100%, 1060px, calc((100vh - 210px) * 1.5));
+	}
+
+	.settings-panel {
+		grid-column: 1 / -1;
+		display: grid;
+		grid-template-columns: minmax(220px, 1fr) 1px minmax(220px, 1fr);
+		align-items: start;
+		gap: 0 18px;
+		padding: 16px 18px;
+	}
+
+	.settings-panel > .panel-divider,
+	.settings-panel > .panel-fill,
+	.settings-panel > .settings-footnote {
+		display: none;
+	}
+
+	.brush-section {
+		grid-column: 1;
+	}
+
+	.edge-section {
+		grid-column: 1;
+	}
+
+	.refine-section {
+		grid-column: 3;
+		grid-row: 1 / span 2;
+	}
+
+	.settings-panel::before {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+		width: 1px;
+		background: var(--line);
+		content: "";
+	}
+
+	.edge-section {
+		padding-top: 14px;
+	}
+
+	.refine-section {
+		padding-left: 2px;
+	}
+
+	.refine-button {
+		min-height: 53px;
+	}
+}
+
+@media (max-width: 680px) {
+	.studio-shell {
+		min-height: 100vh;
+	}
+
+	.topbar {
+		height: 64px;
+		grid-template-columns: 1fr auto;
+		padding: 0 13px;
+	}
+
+	.brand-mark,
+	.brand-mark svg {
+		width: 33px;
+		height: 33px;
+	}
+
+	.brand-copy strong {
+		font-size: 13px;
+	}
+
+	.project-title {
+		display: none;
+	}
+
+	.topbar-actions {
+		gap: 7px;
+	}
+
+	.history-actions {
+		gap: 0;
+		padding-right: 6px;
+	}
+
+	.history-button {
+		padding: 7px;
+	}
+
+	.history-button span {
+		display: none;
+	}
+
+	.export-button {
+		min-height: 35px;
+		gap: 6px;
+		padding: 0 10px;
+		font-size: 10px;
+	}
+
+	.workspace {
+		display: flex;
+		min-height: 0;
+		flex-direction: column;
+		gap: 11px;
+		padding: 11px;
+	}
+
+	.workarea {
+		order: 0;
+		min-height: 0;
+		grid-template-rows: 56px minmax(260px, 56vw) 37px;
+	}
+
+	.canvas-toolbar {
+		padding: 0 9px;
+	}
+
+	.canvas-project {
+		gap: 8px;
+	}
+
+	.canvas-project strong {
+		font-size: 10px;
+	}
+
+	.canvas-project small {
+		font-size: 8px;
+	}
+
+	.view-controls {
+		gap: 5px;
+	}
+
+	.view-label {
+		display: none;
+	}
+
+	.view-switch {
+		padding: 2px;
+	}
+
+	.view-button {
+		min-height: 26px;
+		padding: 0 7px;
+		font-size: 8px;
+	}
+
+	.canvas-stage {
+		padding: 9px;
+	}
+
+	.canvas-frame {
+		width: min(100%, calc((100vw - 40px) * 1.5));
+		max-height: 100%;
+	}
+
+	.canvas-footer {
+		padding: 0 10px;
+		font-size: 8px;
+	}
+
+	.paint-hint,
+	.canvas-view-status {
+		gap: 6px;
+	}
+
+	.materials-panel,
+	.settings-panel {
+		width: 100%;
+		padding: 16px;
+	}
+
+	.materials-panel {
+		order: 1;
+	}
+
+	.settings-panel {
+		order: 2;
+		display: flex;
+		gap: 0;
+	}
+
+	.settings-panel::before {
+		display: none;
+	}
+
+	.settings-panel > .panel-divider,
+	.settings-panel > .panel-fill,
+	.settings-panel > .settings-footnote {
+		display: flex;
+	}
+
+	.settings-panel > .panel-divider {
+		display: block;
+	}
+
+	.refine-section {
+		padding-left: 0;
+	}
+
+	.refine-button {
+		min-height: 50px;
+	}
+
+	.preset-grid {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.preset-swatch {
+		height: 55px;
+	}
+
+	.preset-name {
+		font-size: 9px;
+	}
+
+	.material-selection {
+		margin-top: 12px;
+	}
+
+	.toast {
+		bottom: 16px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		scroll-behavior: auto !important;
+		transition-duration: .01ms !important;
+	}
+}
