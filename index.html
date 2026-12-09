@@ -36,15 +36,15 @@
 					</button>
 				</div>
 				<div class="project-actions" role="group" aria-label="Project">
-					<button id="openProjectButton" class="history-button" type="button" title="Open project (Ctrl/⌘ O)">
+					<button id="openProjectButton" class="history-button" type="button" title="Open a Terrain Studio project or supported OpenRaster file (Ctrl/⌘ O)">
 						<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.6 6.4a1.4 1.4 0 0 1 1.4-1.4h3.1l1.7 2.1h5.2a1.4 1.4 0 0 1 1.4 1.4v6a1.4 1.4 0 0 1-1.4 1.4H5a1.4 1.4 0 0 1-1.4-1.4z"/></svg><span>Open</span>
 					</button>
 					<button id="saveProjectButton" class="history-button" type="button" title="Save project (Ctrl/⌘ S)">
 						<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 4.5h9.6l2.4 2.4v8.6h-12zM7 4.5v4h6v-4M7.2 15.5v-4.4h5.6v4.4"/></svg><span>Save</span>
 					</button>
-					<input id="projectFile" class="visually-hidden" type="file" accept=".mappaint,application/octet-stream">
+					<input id="projectFile" class="visually-hidden" type="file" accept=".mappaint,.ora,application/octet-stream,image/openraster">
 				</div>
-				<button id="exportOraButton" class="export-button" type="button" title="Export the current view and alternate views as OpenRaster layers; use Save for an editable project"><span>Export ORA</span></button>
+				<button id="exportOraButton" class="export-button" type="button" title="Export editable texture layers, terrain masks, heightmap, and source textures as OpenRaster"><span>Export ORA</span></button>
 				<button id="exportButton" class="export-button" type="button">
 				<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2v8.3m0 0 3.2-3.2M10 11.5 6.8 8.3M4.2 12.8v3h11.6v-3"/></svg>
 				<span>Export PNG</span>
