@@ -1,13 +1,34 @@
-// owns: app root, shared terrain API, and boot order
-// edit for: script wiring and startup
+// owns: app root, shared objects, map configuration, and boot order
+// edit for: startup wiring and map dimensions
 const $ = id => document.getElementById(id);
-const root = $('studio');
-const app = { root: root, textures: null, terrain: null };
+const MAP_WIDTH = 960;
+const MAP_HEIGHT = 640;
+const BIOME_TILE_RESOLUTION = 256;
+
+const app = {
+	root: null,
+	canvas: null,
+	biomes: null,
+	paint: null,
+	refine: null,
+	view: null
+};
 
 function boot() {
-	textureInit();
-	terrainInit();
-	uiInit();
+	app.root = $('studio');
+	app.canvas = $('mapCanvas');
+	app.biomes = biomesCreate(BIOME_TILE_RESOLUTION);
+	app.paint = paintCreate(MAP_WIDTH, MAP_HEIGHT, app.biomes);
+	app.paint.useGenerator(function () {
+		return mapgenIsland(MAP_WIDTH, MAP_HEIGHT, app.biomes);
+	});
+	app.paint.load(mapgenIsland(MAP_WIDTH, MAP_HEIGHT, app.biomes));
+	app.refine = refineCreate(app.paint);
+	app.view = viewCreate(app.canvas, app.paint, app.biomes);
+	app.paint.setFieldListener(app.view.requestRender);
+	app.view.renderAll();
+	uiInit(app);
+	inputAttach(app);
 }
 
-document.addEventListener('DOMContentLoaded', boot, { once: true });
+if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', boot, { once: true });

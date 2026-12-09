@@ -52,10 +52,15 @@ getObj().data().action()
 
 - keep this map updated when ownership changes:
 	index.html — owns document structure and asset load order. edit for app shell and loading.
-	main.js — owns app root, shared APIs, and boot order. edit for startup wiring.
-	textures.js — owns procedural materials and seamless image imports. edit for tile generation and import.
-	terrain.js — owns map pixels, brush behavior, rendering, history, and PNG export. edit for terrain actions.
-	ui.js — owns terrain controls, status feedback, and shortcuts. edit for editor interactions.
+	main.js — owns app root, shared objects, map size, and boot order. edit for startup wiring.
+	noise.js — owns deterministic hash, periodic value noise, and fbm. edit for noise quality and seeding.
+	biomes.js — owns the biome table, procedural tiles, thumbnails, and seamless image imports. edit for biome look and tile policy.
+	paint.js — owns biome weight and height fields, brush stamping, dirty tracking, and history. edit for brush semantics and undo policy.
+	mapgen.js — owns the procedural starting island. edit for island shape and biome distribution.
+	refine.js — owns biome border, biome shape, and height filters. edit for filter radii and land/water rules.
+	view.js — owns canvas composition, view modes, dirty-rect redraw, and PNG export. edit for shading and output.
+	ui.js — owns terrain controls, palette, status feedback, and shortcuts. edit for editor interactions.
+	input.js — owns pointer painting, wheel brush sizing, and the brush cursor. edit for stroke driving and cursor placement.
 	styles.css — owns shared theme, shell, and top-level layout. edit for base presentation.
 	materials.css — owns palette, material picker, and texture import card. edit for terrain selection styling.
 	canvas.css — owns canvas workspace and view toolbar styling. edit for the drawing stage.

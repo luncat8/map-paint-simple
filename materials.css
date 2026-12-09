@@ -75,6 +75,17 @@
 	transform: rotate(9deg);
 }
 
+.preset-swatch.is-textured {
+	background-position: center;
+	background-size: cover;
+}
+
+.preset-swatch.is-textured::before,
+.preset-swatch.is-textured::after,
+.preset-swatch.is-textured i {
+	display: none;
+}
+
 .swatch-water {
 	background: linear-gradient(145deg, #7bb8c6, #468b9b 55%, #376f84);
 }

@@ -1,0 +1,170 @@
+# Architecture
+
+## Product
+
+A dependency-free browser editor for painting a game map. Two independent fields are edited: a six-material biome field and an elevation field. The biome field renders through repeating material tiles; shape operations edit the biome topology without touching texture colour; height operations edit relief without touching materials. The editor runs from `file://` with classic scripts and no build step.
+
+## Decision
+
+Continue `main`. Treat every file under `prototype/` as evidence, never as a base to promote.
+
+`main` is the only variant that owns the product surface: separate texture/height paint targets, bounded undo/redo, seamless local texture imports, view modes, PNG export, and a responsive shell. Its weakness is the core field model: full-map redraw per stamp, a 3 × 3 blur that cannot produce wide biome transitions, and no topology (shape) operation at all.
+
+The prototypes are stronger on exactly those weak points:
+
+| Variant | Strong idea to adopt | Why it cannot be the base |
+| --- | --- | --- |
+| `c55h-cpu2` | Wide separable blur of one-hot biome masks, two passes; **smooth borders** produces the best transition look of all variants. Separate **smooth shape** by majority filter keeps edges crisp. | One label per pixel (no soft weights), no height field, no history, no import, 443-line single file. |
+| `c55h` | Shader relief and per-material height, smooth brush falloff. | GPU-resident state is the only state; no export of weights, no undo, no CPU fallback. |
+| `q4-35` | Per-frame fragment shading with coast foam and animated water. | Same GPU-resident problem plus a full-screen aspect that ignores the map grid. |
+| `q4-35-cpu` | Partial composite over a dirty rectangle; four weights packed into one RGBA texture. | Six Float32 fields (2.4 MB per field at 960 × 640), 4th-power weighting crushes small weights, no height field, no history. |
+| `DS41f` | The module split: `biomes` / `paint` / `view` / `ui` / `input` / `main`. Dirty-rect texture upload. Biome thumbnails in the palette. | GPU-only composition, no height field, no history, 512 × 512 fixed. |
+
+`c55h-cpu2` looks best because biome transitions are built from blurred masks with a large radius instead of a 3 × 3 average. That algorithm is portable to a CPU weight field and becomes the `smoothBorders` operation below.
+
+## Why the data stays on the CPU
+
+The prototypes that look best keep the map in GPU textures. That makes every later feature expensive: undo needs `readPixels`, export needs a framebuffer readback, texture import needs a GPU re-upload, height and biome layers must be packed into spare channels, and a lost WebGL context destroys the document. The GPU also cannot be the source of truth under `file://` on machines without WebGL2.
+
+The opposite choice is correct for an editor:
+
+- **CPU owns the document.** Biome weights (`Uint8Array`, six per pixel, sum 255) and height (`Uint8Array`, one per pixel) are the whole saved state. Undo, export, import, and future serialization are array operations.
+- **The renderer is a leaf.** It reads the fields, writes pixels, and owns no document state. A CPU renderer and a GPU renderer are interchangeable behind one interface.
+
+Byte weights are already GPU-shaped: materials 0–3 pack into one RGBA8 texture, 4–5 into a second. A GPU renderer later becomes an additive backend, not a rewrite.
+
+## Layers and data flow
+
+```
+pointer / wheel / keys
+        │
+        ▼
+   input, ui  ──────────────►  paint  (document: weights, height, brush, history)
+                                  │  dirty rect + change notification
+                                  ▼
+                               view  (CPU composite now, GPU backend later)
+                                  │
+                                  ▼
+                              <canvas>
+```
+
+Operations are the only writers of fields: brush stamp, border smooth, shape smooth, height smooth, clear, reset, undo/redo. Each operation brackets itself with `paint.begin()` / `paint.commit()` so history is recorded at operation boundaries, never per stamp.
+
+## Data contracts
+
+| Field | Type | Size at 960 × 640 | Invariant |
+| --- | --- | --- | --- |
+| `weights` | `Uint8Array`, `count * 6` | 3.7 MB | six values sum to 255 for every pixel |
+| `heights` | `Uint8Array`, `count` | 0.6 MB | 0–255 elevation; water default 20 |
+| dominant biome | derived `Uint8Array` | 0.6 MB, transient | argmax of weights; ties keep the lower index |
+| one-hot mask | derived `Float32Array` | 2.4 MB, transient | 1 for the biome, 0 elsewhere |
+| blur scratch | three `Float32Array` buffers | 7.2 MB, transient | horizontal pass, vertical pass, and the blurred plane |
+
+Fields are read by the renderer and by refinement filters. Writes go through `paint.writeWeights` / `paint.writeHeights`, which copy, mark the whole map dirty, and notify.
+
+The six-material count is a fixed product contract. The helpers that normalize weights take six values; extending to eight materials is a planned change, not a generic feature.
+
+## Operations
+
+### Brush
+
+One disc stamp, distance-sampled along the pointer path at 22% of the radius.
+
+| Parameter | Range | Effect |
+| --- | --- | --- |
+| size | 8–200 px | disc diameter in map pixels |
+| hardness | 0–95% | fraction of the radius that stays fully opaque; the remainder is a smoothstep feather |
+| flow | 10–100% | per-stamp opacity, scaled by 0.18 for blend and 0.14 for spread |
+| mode | blend / spread / no blend | normalized lerp; jittered edge radius; one-hot replacement |
+| target | texture, height, both | independent toggles |
+
+- **blend** scales every non-selected weight by `1 - opacity` and gives the remainder to the selected biome, which is exactly a normalized lerp and keeps the sum at 255.
+- **spread** multiplies the normalized distance by `0.72 + 0.56 * hash(x, y)`, so the outline dissolves into irregular islands. The hash is deterministic: the same stroke is reproducible and undo-safe.
+- **hard** writes the one-hot mask inside the disc and ignores hardness and flow.
+- **height** moves elevation toward the material's default elevation by the same opacity. Hard mode assigns the default directly.
+
+The brush cursor is a DOM ring scaled to the map footprint, not drawn into the map. It never pollutes export.
+
+### Biome field operations
+
+The draft distinguishes three outcomes, and they are three different algorithms:
+
+1. **Smooth biome borders** — colour transition. Derive dominant ids, build one-hot masks, run two passes of separable box blur with radius 14, normalize the six blurred planes back to byte weights. This is the `c55h-cpu2` look: wide, soft, painterly transitions. It rewrites the whole biome field but not the height field.
+2. **Smooth shape** — topology only, crisp edges. Derive ids, run two 3 × 3 majority passes, write one-hot weights. It rounds jaggies without introducing a single blended pixel. Applying it after border smoothing intentionally removes the soft gradient, because the operation is defined as "rebuild the mosaic with crisp edges".
+3. **Smooth landform / Smooth heightmap** — relief only. Two 3 × 3 average passes over height. Landform skips every pixel that has any water weight and skips water neighbours; heightmap filters the whole field.
+
+`clear` writes water-only weights and the water elevation. `reset` regenerates the procedural island through a generator callback registered by the composer, so the field module does not depend on the generator.
+
+### Undo
+
+Snapshots hold one weight array and one height array. History is capped by count (8) and by total bytes (40 MB); the byte cap dominates on large maps. A stroke captures once at pointer-down and commits at pointer-up, so a 400-stamp drag is one undo step. Undo and redo restore whole arrays, mark the map dirty, and notify.
+
+## Rendering
+
+### CPU renderer (current)
+
+Composite only the dirty rectangle, expanded by one pixel so relief can read neighbour heights. Per pixel:
+
+- sample the six tiles at `x & (tile - 1)`, `y & (tile - 1)` for seamless repetition;
+- weighted sum the six RGB values;
+- in preview mode multiply by a relief shade derived from the height gradient;
+- put back only the dirty rectangle with `putImageData(image, 0, 0, x, y, w, h)`.
+
+A stroke touches roughly the brush footprint, so its cost is independent of map size. Full-map redraw happens only on view change, refinement, reset, and undo, where a one-off 10–30 ms is invisible. This removes the need for GPU painting.
+
+### GPU renderer (deferred)
+
+The deferred backend is a fragment shader that samples the two weight textures, six material tiles, and the height texture, then applies the same relief term. It must satisfy all of the following before it is wired in:
+
+1. the CPU fields remain the only state; GPU memory is rebuilt from them at boot and after undo;
+2. `view.renderRect` keeps its contract and export still produces a PNG without `preserveDrawingBuffer` hacks;
+3. a CPU backend remains selectable and is the automatic fallback when WebGL2 or float render targets are missing;
+4. 100% pixel parity is not required, but palette, relief direction, and water treatment must match closely enough that switching backends is not a visual surprise.
+
+The current CPU dirty-rect renderer already keeps interactive drawing under a frame. GPU becomes worthwhile only when the map grows past roughly 2 megapixels, when full redraws move into an interactive path such as zoom, pan, or animation and exceed 16 ms, or when animated water and per-pixel coast foam are wanted. Until then it is a deferred backend with a fixed interface, not a pending rewrite.
+
+## GUI and drawing feel
+
+The palette shows the real generated tile as each biome's thumbnail, not a flat gradient. The active material keeps a colour dot for quick recognition.
+
+Controls are grouped by the field they edit:
+
+- **Materials** — six biome cards, texture import, clear, reset.
+- **Brush** — texture and height targets, size, hardness, flow.
+- **Edge behaviour** — blend, spread, no blend, with one-line explanations.
+- **Refine** — smooth biome borders, smooth shape, smooth landform, smooth heightmap.
+- **Canvas** — preview, texture, height views; undo, redo, export.
+
+Shortcuts: `1`–`6` biome, `B`/`S`/`N` edge mode, `[`/`]` brush size, `M` smooth borders, `H` smooth shape, `Ctrl/⌘ Z`, `Ctrl/⌘ Shift Z`, `Ctrl/⌘ Y`.
+
+## Module map
+
+| File | Owns | Edit for |
+| --- | --- | --- |
+| `index.html` | document structure and script order | shell, controls, load order |
+| `main.js` | root, `$`, `app`, boot wiring | startup composition |
+| `noise.js` | deterministic hash, periodic value noise, fbm | noise quality and seeding |
+| `biomes.js` | biome table, procedural tiles, thumbnails, seamless imports | biome look, tile size, crop and seam policy |
+| `paint.js` | weight and height fields, brush, dirty rect, history | brush semantics, field invariants, undo policy |
+| `mapgen.js` | procedural starting island | island shape and biome distribution |
+| `refine.js` | border, shape, and height filters | filter radii and land/water rules |
+| `view.js` | composition, view modes, dirty-rect redraw, PNG export | shading and output |
+| `ui.js` | control wiring, palette, feedback, shortcuts | labels, controls, keys |
+| `input.js` | pointer, wheel, brush cursor | stroke sampling and pointer handling |
+
+## Validation
+
+- `node --check` on every touched script.
+- `experiments/selftest.js` loads `noise`, `biomes`, `paint`, `mapgen`, `refine`, and `view` in one script scope with a stub canvas: tile seam, weight invariant, stamp, undo/redo, border smooth, shape smooth, landform water preservation, and dirty-rect render.
+- `experiments/dom_smoke.js` boots the real page under jsdom: canvas size and first render, clear, undo/redo, preset click and key, four refinements, view switch, export, and brush shortcuts.
+- Benchmarks log `full_ms`, `stroke_ms`, and `tile_ms` from the same harness; the CPU budget is full render ≤ 30 ms and stroke render ≤ 4 ms. Measured at 960 × 640: `tile_ms=176`, `mapgen_ms=140`, `full_ms=27`, `stroke_ms=0.95`, weights 3.52 MB. Full render runs only on discrete actions, so the stroke figure is the interactive budget.
+- Manual pass: paint each material with both targets, each edge mode, hardness extremes, all four refinements, undo/redo, import, all views, export, reset and clear at desktop and mobile widths.
+
+## Roadmap
+
+1. **Field core** — split the old terrain monolith, adopt the `c55h-cpu2` border algorithm, add shape smoothing, add dirty-rect compositing and hardness.
+2. **Document lifecycle** — save/load the map as JSON (weights, heights, imported tiles), new map dialog, map size presets.
+3. **Layer independence** — height-level painting (raise/lower), flatten, terrace, ridge noise; biome-only ops remain separate.
+4. **Zoom and pan** — view-transform in `view.js`, pointer mapping already isolated.
+5. **GPU backend** — only when the triggers above are met; display only, never document state.
+6. **Export** — height PNG, per-layer PNGs, and a compact game-ready weight dump.

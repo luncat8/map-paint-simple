@@ -198,6 +198,7 @@
 	font-size: 8px;
 }
 
+.hardness-control,
 .strength-control {
 	margin-top: 12px;
 }
@@ -291,6 +292,11 @@
 .land-refine {
 	background: #f4f1e8;
 	color: #a28c55;
+}
+
+.shape-refine {
+	background: #f3eef6;
+	color: #8a6f9b;
 }
 
 .height-refine {

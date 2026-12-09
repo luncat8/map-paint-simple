@@ -49,22 +49,22 @@
 				<span class="count-badge">06</span>
 			</div>
 			<div class="preset-grid" role="group" aria-label="Terrain presets">
-				<button class="preset-card" data-preset="water" type="button" aria-pressed="false">
+				<button class="preset-card" data-preset="water" type="button" aria-pressed="false" title="Water (1)">
 					<span class="preset-swatch swatch-water"><i></i></span><span class="preset-name">Water</span><span class="preset-check" aria-hidden="true">✓</span>
 				</button>
-				<button class="preset-card" data-preset="sand" type="button" aria-pressed="false">
+				<button class="preset-card" data-preset="sand" type="button" aria-pressed="false" title="Sand (2)">
 					<span class="preset-swatch swatch-sand"><i></i></span><span class="preset-name">Sand</span><span class="preset-check" aria-hidden="true">✓</span>
 				</button>
-				<button class="preset-card" data-preset="snow" type="button" aria-pressed="false">
+				<button class="preset-card" data-preset="snow" type="button" aria-pressed="false" title="Snow (3)">
 					<span class="preset-swatch swatch-snow"><i></i></span><span class="preset-name">Snow</span><span class="preset-check" aria-hidden="true">✓</span>
 				</button>
-				<button class="preset-card" data-preset="forest" type="button" aria-pressed="false">
+				<button class="preset-card" data-preset="forest" type="button" aria-pressed="false" title="Forest hills (4)">
 					<span class="preset-swatch swatch-forest"><i></i></span><span class="preset-name">Forest hills</span><span class="preset-check" aria-hidden="true">✓</span>
 				</button>
-				<button class="preset-card is-active" data-preset="meadow" type="button" aria-pressed="true">
+				<button class="preset-card is-active" data-preset="meadow" type="button" aria-pressed="true" title="Meadow (5)">
 					<span class="preset-swatch swatch-meadow"><i></i></span><span class="preset-name">Meadow</span><span class="preset-check" aria-hidden="true">✓</span>
 				</button>
-				<button class="preset-card" data-preset="mountains" type="button" aria-pressed="false">
+				<button class="preset-card" data-preset="mountains" type="button" aria-pressed="false" title="Mountains (6)">
 					<span class="preset-swatch swatch-mountains"><i></i></span><span class="preset-name">Mountains</span><span class="preset-check" aria-hidden="true">✓</span>
 				</button>
 			</div>
@@ -130,7 +130,7 @@
 				</div>
 			</div>
 			<div class="canvas-footer">
-				<div class="paint-hint"><span class="hint-mouse" aria-hidden="true">◉</span><span>Drag to paint</span><i></i><span>Scroll to resize</span></div>
+				<div class="paint-hint"><span class="hint-mouse" aria-hidden="true">◉</span><span>Drag to paint</span><i></i><span>Scroll to resize</span><i></i><span>1–6 biomes · B/S/N edges</span></div>
 				<div class="canvas-view-status"><span id="viewStatus">Composite view</span><i></i><span>100%</span></div>
 			</div>
 		</section>
@@ -158,8 +158,13 @@
 
 				<div class="range-control">
 					<div class="range-heading"><label for="brushSize">Brush size</label><output id="brushSizeValue" for="brushSize">66 px</output></div>
-					<input id="brushSize" class="range-input size-range" type="range" min="16" max="180" value="66">
-					<div class="range-ends"><span>16</span><span>180 px</span></div>
+					<input id="brushSize" class="range-input size-range" type="range" min="8" max="200" value="66">
+					<div class="range-ends"><span>8</span><span>200 px</span></div>
+				</div>
+				<div class="range-control hardness-control">
+					<div class="range-heading"><label for="brushHardness">Hardness</label><output id="brushHardnessValue" for="brushHardness">30%</output></div>
+					<input id="brushHardness" class="range-input hardness-range" type="range" min="0" max="100" value="30">
+					<div class="range-ends"><span>Soft</span><span>Hard</span></div>
 				</div>
 				<div class="range-control strength-control">
 					<div class="range-heading"><label for="brushStrength">Strength</label><output id="brushStrengthValue" for="brushStrength">72%</output></div>
@@ -175,9 +180,9 @@
 					<div><p class="eyebrow">04 / EDGE BEHAVIOUR</p><h2 id="edgeTitle">Blend mode</h2></div>
 				</div>
 				<div class="blend-switch" role="group" aria-label="Brush edge behaviour">
-					<button class="blend-button is-active" data-blend-mode="blend" type="button" aria-pressed="true">Blend</button>
-					<button class="blend-button" data-blend-mode="spread" type="button" aria-pressed="false">Spread</button>
-					<button class="blend-button" data-blend-mode="none" type="button" aria-pressed="false">No blend</button>
+					<button class="blend-button is-active" data-blend-mode="blend" type="button" aria-pressed="true" title="Blend (B)">Blend</button>
+					<button class="blend-button" data-blend-mode="spread" type="button" aria-pressed="false" title="Spread (S)">Spread</button>
+					<button class="blend-button" data-blend-mode="none" type="button" aria-pressed="false" title="No blend (N)">No blend</button>
 				</div>
 				<p id="blendDescription" class="mode-description">Softly mixes new terrain into the existing edge.</p>
 			</section>
@@ -188,17 +193,22 @@
 				<div class="section-heading refine-heading">
 					<div><p class="eyebrow">05 / FINISHING</p><h2 id="refineTitle">Refine map</h2></div>
 				</div>
-				<button id="smoothBiomes" class="refine-button" type="button">
+				<button id="smoothBiomes" class="refine-button" type="button" title="Smooth biome borders (M)">
 					<span class="refine-icon biome-refine" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="7" cy="7" r="3.1"/><circle cx="13" cy="13" r="3.1"/><path d="m9.2 9.2 1.6 1.6"/></svg></span>
 					<span class="refine-copy"><strong>Smooth biome borders</strong><small>Blend adjacent materials</small></span>
 					<span class="refine-arrow" aria-hidden="true">↗</span>
 				</button>
-				<button id="smoothLand" class="refine-button" type="button">
-					<span class="refine-icon land-refine" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 14.8 8 9l3.1 3.2 2.5-2.8 3.4 5.4M3 17h14"/></svg></span>
-					<span class="refine-copy"><strong>Smooth landform</strong><small>Shape only · water untouched</small></span>
+				<button id="smoothShape" class="refine-button" type="button" title="Smooth shape (H)">
+					<span class="refine-icon shape-refine" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3.5 12.4c1.7-4.4 3.8-6.6 6.5-6.6s4.8 2.2 6.5 6.6M5.4 15.2h9.2"/></svg></span>
+					<span class="refine-copy"><strong>Smooth shape</strong><small>Round outlines · crisp edges</small></span>
 					<span class="refine-arrow" aria-hidden="true">↗</span>
 				</button>
-				<button id="smoothHeight" class="refine-button" type="button">
+				<button id="smoothLand" class="refine-button" type="button" title="Smooth landform">
+					<span class="refine-icon land-refine" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 14.8 8 9l3.1 3.2 2.5-2.8 3.4 5.4M3 17h14"/></svg></span>
+					<span class="refine-copy"><strong>Smooth landform</strong><small>Relief only · water untouched</small></span>
+					<span class="refine-arrow" aria-hidden="true">↗</span>
+				</button>
+				<button id="smoothHeight" class="refine-button" type="button" title="Smooth heightmap">
 					<span class="refine-icon height-refine" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 13.5c2.3-5.7 4.6-5.7 7 0s4.7 5.7 7 0M3 17h14"/></svg></span>
 					<span class="refine-copy"><strong>Smooth heightmap</strong><small>Soften all elevation values</small></span>
 					<span class="refine-arrow" aria-hidden="true">↗</span>
@@ -211,9 +221,14 @@
 	</main>
 	<div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="textures.js"></script>
-<script src="terrain.js"></script>
+<script src="noise.js"></script>
+<script src="biomes.js"></script>
+<script src="paint.js"></script>
+<script src="mapgen.js"></script>
+<script src="refine.js"></script>
+<script src="view.js"></script>
 <script src="ui.js"></script>
+<script src="input.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

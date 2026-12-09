@@ -208,6 +208,11 @@
 		gap: 6px;
 	}
 
+	.paint-hint span:last-child,
+	.paint-hint i:last-of-type {
+		display: none;
+	}
+
 	.materials-panel,
 	.settings-panel {
 		width: 100%;

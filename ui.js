@@ -1,265 +1,298 @@
-// owns: terrain palette, control wiring, status feedback, and keyboard shortcuts
-// edit for: editor controls, labels, and tool interactions
-const MATERIAL_DOT_COLORS = {
-	water: '#4d91a0',
-	sand: '#c2a978',
-	snow: '#d5e3df',
-	forest: '#4f765d',
-	meadow: '#83a872',
-	mountains: '#84938b'
-};
+// owns: control wiring, biome palette, feedback, and keyboard shortcuts
+// edit for: labels, controls, and shortcuts
 const BLEND_HELP = {
 	blend: 'Softly mixes new terrain into the existing edge.',
 	spread: 'A wider, feathered mark that diffuses beyond the brush.',
-	none: 'Replaces terrain with a crisp edge; strength is ignored.'
+	none: 'Replaces terrain with a crisp edge; hardness and flow are ignored.'
 };
+const BLEND_KEYS = { b: 'blend', s: 'spread', n: 'none' };
 const VIEW_LABELS = {
 	preview: 'Composite view',
 	texture: 'Texture only',
 	height: 'Heightmap view'
 };
+const PRESET_NAMES = ['water', 'sand', 'snow', 'forest', 'meadow', 'mountains'];
 
-let presetButtons;
-let viewButtons;
-let blendButtons;
-let undoControl;
-let redoControl;
-let textureInput;
-let textureNameLabel;
-let textureHelp;
-let activeNameLabel;
-let activeMaterialDotElement;
-let brushSizeInput;
-let brushSizeOutput;
-let brushStrengthInput;
-let brushStrengthOutput;
-let textureTargetInput;
-let heightTargetInput;
-let blendHelp;
-let viewStatusLabel;
-let toastElement;
+let uiApp = null;
+let uiRefs = null;
 let activePresetName = 'meadow';
 let activeView = 'preview';
-let importedTextureNames = Object.create(null);
 let toastTimer = 0;
+const importedTextureNames = Object.create(null);
 
-function uiInit() {
-	presetButtons = document.querySelectorAll('[data-preset]');
-	viewButtons = document.querySelectorAll('[data-view]');
-	blendButtons = document.querySelectorAll('[data-blend-mode]');
-	undoControl = $('undoButton');
-	redoControl = $('redoButton');
-	textureInput = $('textureFile');
-	textureNameLabel = $('textureFileName');
-	textureHelp = $('textureStatus');
-	activeNameLabel = $('activeTerrainName');
-	activeMaterialDotElement = $('activeMaterialDot');
-	brushSizeInput = $('brushSize');
-	brushSizeOutput = $('brushSizeValue');
-	brushStrengthInput = $('brushStrength');
-	brushStrengthOutput = $('brushStrengthValue');
-	textureTargetInput = $('paintTexture');
-	heightTargetInput = $('paintHeight');
-	blendHelp = $('blendDescription');
-	viewStatusLabel = $('viewStatus');
-	toastElement = $('toast');
-	presetButtons.forEach(function (button) { button.addEventListener('click', handlePresetClick); });
-	viewButtons.forEach(function (button) { button.addEventListener('click', handleViewClick); });
-	blendButtons.forEach(function (button) { button.addEventListener('click', handleBlendClick); });
-	undoControl.addEventListener('click', handleUndoClick);
-	redoControl.addEventListener('click', handleRedoClick);
+function uiInit(app) {
+	uiApp = app;
+	uiRefs = {
+		presets: document.querySelectorAll('[data-preset]'),
+		views: document.querySelectorAll('[data-view]'),
+		blends: document.querySelectorAll('[data-blend-mode]'),
+		undo: $('undoButton'),
+		redo: $('redoButton'),
+		textureFile: $('textureFile'),
+		textureName: $('textureFileName'),
+		textureStatus: $('textureStatus'),
+		activeName: $('activeTerrainName'),
+		activeDot: $('activeMaterialDot'),
+		sizeInput: $('brushSize'),
+		sizeOutput: $('brushSizeValue'),
+		hardnessInput: $('brushHardness'),
+		hardnessOutput: $('brushHardnessValue'),
+		flowInput: $('brushStrength'),
+		flowOutput: $('brushStrengthValue'),
+		paintTexture: $('paintTexture'),
+		paintHeight: $('paintHeight'),
+		blendHelp: $('blendDescription'),
+		viewStatus: $('viewStatus'),
+		toast: $('toast')
+	};
+
+	uiRefs.presets.forEach(function (button) { button.addEventListener('click', handlePresetClick); });
+	uiRefs.views.forEach(function (button) { button.addEventListener('click', handleViewClick); });
+	uiRefs.blends.forEach(function (button) { button.addEventListener('click', handleBlendClick); });
+	uiRefs.undo.addEventListener('click', function () { app.paint.undo(); });
+	uiRefs.redo.addEventListener('click', function () { app.paint.redo(); });
 	$('exportButton').addEventListener('click', handleExportClick);
 	$('resetButton').addEventListener('click', handleResetClick);
 	$('clearButton').addEventListener('click', handleClearClick);
-	$('smoothBiomes').addEventListener('click', handleSmoothBiomes);
+	$('smoothBiomes').addEventListener('click', handleSmoothBorders);
+	$('smoothShape').addEventListener('click', handleSmoothShape);
 	$('smoothLand').addEventListener('click', handleSmoothLand);
 	$('smoothHeight').addEventListener('click', handleSmoothHeight);
-	textureInput.addEventListener('change', handleTextureFile);
-	brushSizeInput.addEventListener('input', handleBrushSizeInput);
-	brushStrengthInput.addEventListener('input', handleBrushStrengthInput);
-	textureTargetInput.addEventListener('change', handleTextureTargetChange);
-	heightTargetInput.addEventListener('change', handleHeightTargetChange);
-	window.addEventListener('keydown', handleKeyboardShortcuts);
-	app.terrain.setHistoryListener(updateHistoryButtons);
-	app.terrain.setBrushSizeListener(syncBrushSize);
-	app.terrain.setBrushStrength(brushStrengthInput.value);
-	app.terrain.setPaintTarget('texture', textureTargetInput.checked);
-	app.terrain.setPaintTarget('height', heightTargetInput.checked);
-	updateRangeFill(brushSizeInput);
-	updateRangeFill(brushStrengthInput);
+	uiRefs.textureFile.addEventListener('change', handleTextureFile);
+	uiRefs.sizeInput.addEventListener('input', handleSizeInput);
+	uiRefs.hardnessInput.addEventListener('input', handleHardnessInput);
+	uiRefs.flowInput.addEventListener('input', handleFlowInput);
+	uiRefs.paintTexture.addEventListener('change', function () {
+		app.paint.setTarget('texture', uiRefs.paintTexture.checked);
+	});
+	uiRefs.paintHeight.addEventListener('change', function () {
+		app.paint.setTarget('height', uiRefs.paintHeight.checked);
+	});
+	window.addEventListener('keydown', handleKeydown);
+
+	app.paint.setHistoryListener(updateHistoryButtons);
+	app.paint.setBrushListener(syncSize);
+	uiRefs.paintTexture.checked = app.paint.brush.texture;
+	uiRefs.paintHeight.checked = app.paint.brush.height;
+	uiRefs.hardnessInput.value = Math.round(app.paint.brush.hardness * 100);
+	uiRefs.flowInput.value = Math.round(app.paint.brush.flow * 100);
+	syncSize(app.paint.brush.size);
+	syncHardness(uiRefs.hardnessInput.value);
+	syncFlow(uiRefs.flowInput.value);
+	applyBlendState(app.paint.brush.mode);
+	PRESET_NAMES.forEach(refreshSwatch);
 	updateSelectedPreset();
 }
 
+function refreshSwatch(name) {
+	const button = document.querySelector('[data-preset="' + name + '"]');
+	if (!button) return;
+	const swatch = button.querySelector('.preset-swatch');
+	const index = BIOME_INDEX[name];
+	swatch.style.backgroundImage = 'url("' + uiApp.biomes.thumbnail(index, 128) + '")';
+	swatch.classList.add('is-textured');
+}
+
 function handlePresetClick(event) {
-	activePresetName = event.currentTarget.dataset.preset;
-	app.terrain.setPreset(activePresetName);
+	selectPreset(event.currentTarget.dataset.preset);
+}
+
+function selectPreset(name) {
+	if (!Object.prototype.hasOwnProperty.call(BIOME_INDEX, name)) return;
+	activePresetName = name;
+	uiApp.paint.setBiome(BIOME_INDEX[name]);
 	updateSelectedPreset();
 }
 
 function updateSelectedPreset() {
-	presetButtons.forEach(function (button) {
+	const index = BIOME_INDEX[activePresetName];
+	uiRefs.presets.forEach(function (button) {
 		const active = button.dataset.preset === activePresetName;
 		button.classList.toggle('is-active', active);
 		button.setAttribute('aria-pressed', String(active));
 	});
-	const activeButton = document.querySelector('[data-preset="' + activePresetName + '"]');
-	const name = activeButton.querySelector('.preset-name').textContent;
-	activeNameLabel.textContent = name;
-	activeMaterialDotElement.style.backgroundColor = MATERIAL_DOT_COLORS[activePresetName];
-	textureNameLabel.textContent = importedTextureNames[activePresetName] || 'Import texture';
-	textureHelp.textContent = importedTextureNames[activePresetName] ? 'Repeats seamlessly on ' + name + '.' : 'Adds a repeating texture to the active terrain.';
+	uiRefs.activeName.textContent = uiApp.biomes.defs[index].label;
+	uiRefs.activeDot.style.backgroundColor = uiApp.biomes.defs[index].dot;
+	const imported = importedTextureNames[activePresetName];
+	uiRefs.textureName.textContent = imported || 'Import texture';
+	uiRefs.textureStatus.textContent = imported
+		? 'Repeats seamlessly on ' + uiApp.biomes.defs[index].label + '.'
+		: 'Adds a repeating texture to the active terrain.';
 }
 
 function handleViewClick(event) {
 	const view = event.currentTarget.dataset.view;
 	activeView = view;
-	viewButtons.forEach(function (button) {
+	uiRefs.views.forEach(function (button) {
 		const active = button === event.currentTarget;
 		button.classList.toggle('is-active', active);
 		button.setAttribute('aria-pressed', String(active));
 	});
-	viewStatusLabel.textContent = VIEW_LABELS[view];
-	app.terrain.setView(view);
+	uiRefs.viewStatus.textContent = VIEW_LABELS[view];
+	uiApp.view.setMode(view);
 }
 
 function handleBlendClick(event) {
-	const mode = event.currentTarget.dataset.blendMode;
-	blendButtons.forEach(function (button) {
-		const active = button === event.currentTarget;
+	applyBlendState(event.currentTarget.dataset.blendMode);
+}
+
+function applyBlendState(mode) {
+	uiApp.paint.setMode(mode);
+	uiRefs.blends.forEach(function (button) {
+		const active = button.dataset.blendMode === mode;
 		button.classList.toggle('is-active', active);
 		button.setAttribute('aria-pressed', String(active));
 	});
-	blendHelp.textContent = BLEND_HELP[mode];
-	app.terrain.setBlendMode(mode);
+	uiRefs.blendHelp.textContent = BLEND_HELP[mode];
 }
 
-function handleBrushSizeInput(event) {
-	app.terrain.setBrushSize(event.currentTarget.value);
-	syncBrushSize(event.currentTarget.value);
+function handleSizeInput(event) {
+	uiApp.paint.setBrushSize(event.currentTarget.value);
+	syncSize(event.currentTarget.value);
 }
 
-function syncBrushSize(value) {
+function syncSize(value) {
 	const size = Math.round(value);
-	brushSizeInput.value = size;
-	brushSizeOutput.textContent = size + ' px';
-	updateRangeFill(brushSizeInput);
+	uiRefs.sizeInput.value = size;
+	uiRefs.sizeOutput.textContent = size + ' px';
+	updateRangeFill(uiRefs.sizeInput);
 }
 
-function handleBrushStrengthInput(event) {
-	const value = Number(event.currentTarget.value);
-	brushStrengthOutput.textContent = value + '%';
-	updateRangeFill(brushStrengthInput);
-	app.terrain.setBrushStrength(value);
+function handleHardnessInput(event) {
+	uiApp.paint.setBrushHardness(event.currentTarget.value);
+	syncHardness(event.currentTarget.value);
+}
+
+function syncHardness(value) {
+	uiRefs.hardnessOutput.textContent = Math.round(value) + '%';
+	updateRangeFill(uiRefs.hardnessInput);
+}
+
+function handleFlowInput(event) {
+	uiApp.paint.setBrushFlow(event.currentTarget.value);
+	syncFlow(event.currentTarget.value);
+}
+
+function syncFlow(value) {
+	uiRefs.flowOutput.textContent = Math.round(value) + '%';
+	updateRangeFill(uiRefs.flowInput);
 }
 
 function updateRangeFill(input) {
 	const minimum = Number(input.min);
 	const maximum = Number(input.max);
-	const value = Number(input.value);
-	const percent = (value - minimum) / (maximum - minimum) * 100;
+	const percent = (Number(input.value) - minimum) / (maximum - minimum) * 100;
 	input.style.setProperty('--range-fill', percent + '%');
 }
 
-function handleTextureTargetChange() {
-	app.terrain.setPaintTarget('texture', textureTargetInput.checked);
-}
-
-function handleHeightTargetChange() {
-	app.terrain.setPaintTarget('height', heightTargetInput.checked);
-}
-
-function handleSmoothBiomes() {
-	app.terrain.smoothBiomes();
+function handleSmoothBorders() {
+	uiApp.refine.smoothBorders();
 	showToast('Biome borders softened');
 }
 
+function handleSmoothShape() {
+	uiApp.refine.smoothShape();
+	showToast('Biome outlines rounded · edges kept crisp');
+}
+
 function handleSmoothLand() {
-	app.terrain.smoothLand();
+	uiApp.refine.smoothLand();
 	showToast('Landform smoothed · water left untouched');
 }
 
 function handleSmoothHeight() {
-	app.terrain.smoothHeight();
+	uiApp.refine.smoothHeight();
 	showToast('Heightmap softened');
 }
 
 function handleResetClick() {
-	app.terrain.reset();
+	uiApp.paint.reset();
 	showToast('Island reset to its starting shape');
 }
 
 function handleClearClick() {
-	app.terrain.clear();
+	uiApp.paint.clear();
 	showToast('Canvas cleared to flat water');
 }
 
 function handleExportClick() {
-	app.terrain.exportPng();
+	uiApp.view.exportPng('terrain-' + activeView + '.png');
 	showToast('Exporting ' + VIEW_LABELS[activeView] + ' PNG');
-}
-
-function handleUndoClick() {
-	app.terrain.undo();
-}
-
-function handleRedoClick() {
-	app.terrain.redo();
-}
-
-function updateHistoryButtons(canUndo, canRedo) {
-	undoControl.disabled = !canUndo;
-	redoControl.disabled = !canRedo;
 }
 
 function handleTextureFile(event) {
 	const file = event.currentTarget.files[0];
 	if (!file) return;
-	const fileName = file.name;
-	const targetPreset = activePresetName;
-	textureInput.disabled = true;
-	textureHelp.textContent = 'Making a seamless tile…';
-	app.terrain.importTexture(file, targetPreset).then(function () {
-		importedTextureNames[targetPreset] = fileName;
-		if (activePresetName === targetPreset) updateSelectedPreset();
-		textureInput.disabled = false;
-		textureInput.value = '';
-		const button = document.querySelector('[data-preset="' + targetPreset + '"]');
-		showToast('Texture added to ' + button.querySelector('.preset-name').textContent);
+	const target = activePresetName;
+	const index = BIOME_INDEX[target];
+	uiRefs.textureFile.disabled = true;
+	uiRefs.textureStatus.textContent = 'Making a seamless tile…';
+	uiApp.biomes.importFor(file, index).then(function () {
+		importedTextureNames[target] = file.name;
+		refreshSwatch(target);
+		if (activePresetName === target) updateSelectedPreset();
+		uiRefs.textureFile.disabled = false;
+		uiRefs.textureFile.value = '';
+		uiApp.view.renderAll();
+		showToast('Texture added to ' + uiApp.biomes.defs[index].label);
 	}, function () {
-		textureInput.disabled = false;
-		textureInput.value = '';
-		textureHelp.textContent = 'Could not read that image. Try a PNG, JPG or WebP file.';
+		uiRefs.textureFile.disabled = false;
+		uiRefs.textureFile.value = '';
+		uiRefs.textureStatus.textContent = 'Could not read that image. Try a PNG, JPG or WebP file.';
 		showToast('Texture could not be imported');
 	});
 }
 
-function handleKeyboardShortcuts(event) {
-	if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-	if (event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+function updateHistoryButtons(canUndo, canRedo) {
+	uiRefs.undo.disabled = !canUndo;
+	uiRefs.redo.disabled = !canRedo;
+}
+
+function handleKeydown(event) {
+	const target = event.target;
+	if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+	if (event.altKey) return;
+	if (event.ctrlKey || event.metaKey) {
+		const key = event.key.toLowerCase();
+		if (key === 'z' && event.shiftKey) {
+			event.preventDefault();
+			uiApp.paint.redo();
+			return;
+		}
+		if (key === 'z') {
+			event.preventDefault();
+			uiApp.paint.undo();
+			return;
+		}
+		if (key === 'y') {
+			event.preventDefault();
+			uiApp.paint.redo();
+		}
+		return;
+	}
+	if (event.key >= '1' && event.key <= '6') {
+		selectPreset(PRESET_NAMES[Number(event.key) - 1]);
+		return;
+	}
 	const key = event.key.toLowerCase();
-	if (key === 'z' && event.shiftKey) {
-		event.preventDefault();
-		app.terrain.redo();
+	if (BLEND_KEYS[key]) {
+		applyBlendState(BLEND_KEYS[key]);
 		return;
 	}
-	if (key === 'z') {
-		event.preventDefault();
-		app.terrain.undo();
+	if (key === '[' || key === ']') {
+		uiApp.paint.setBrushSize(uiApp.paint.brush.size + (key === '[' ? -6 : 6));
 		return;
 	}
-	if (key === 'y') {
-		event.preventDefault();
-		app.terrain.redo();
+	if (key === 'm') {
+		handleSmoothBorders();
+		return;
 	}
+	if (key === 'h') handleSmoothShape();
 }
 
 function showToast(message) {
-	toastElement.textContent = message;
-	toastElement.classList.add('is-visible');
+	uiRefs.toast.textContent = message;
+	uiRefs.toast.classList.add('is-visible');
 	clearTimeout(toastTimer);
-	toastTimer = setTimeout(hideToast, 2200);
-}
-
-function hideToast() {
-	toastElement.classList.remove('is-visible');
+	toastTimer = setTimeout(function () { uiRefs.toast.classList.remove('is-visible'); }, 2200);
 }

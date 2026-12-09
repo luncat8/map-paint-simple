@@ -1,0 +1,128 @@
+// owns: canvas composition, view modes, dirty-rect redraw, and PNG export
+// edit for: shading, tile sampling, and view output
+const VIEW_PREVIEW = 'preview';
+const VIEW_TEXTURE = 'texture';
+const VIEW_HEIGHT = 'height';
+
+function viewCreate(canvas, paint, biomes) {
+	const context = canvas.getContext('2d', { alpha: false });
+	const width = paint.width;
+	const height = paint.height;
+	const materialCount = paint.materialCount;
+	const image = context.createImageData(width, height);
+	const pixels = image.data;
+	const tiles = biomes.tiles;
+	const tileSize = biomes.getSize();
+	const tileMask = tileSize - 1;
+	const point = { x: 0, y: 0 };
+	let mode = VIEW_PREVIEW;
+	let renderQueued = false;
+
+	function renderRect(x0, y0, x1, y1) {
+		const left = Math.max(0, x0 - 1);
+		const top = Math.max(0, y0 - 1);
+		const right = Math.min(width - 1, x1 + 1);
+		const bottom = Math.min(height - 1, y1 + 1);
+		if (right < left || bottom < top) return;
+		const weights = paint.weights;
+		const heights = paint.heights;
+		const tileWater = tiles[0];
+		const tileSand = tiles[1];
+		const tileSnow = tiles[2];
+		const tileForest = tiles[3];
+		const tileMeadow = tiles[4];
+		const tileMountains = tiles[5];
+		for (let y = top; y <= bottom; y++) {
+			const row = y * width;
+			const textureRow = (y & tileMask) * tileSize;
+			for (let x = left; x <= right; x++) {
+				const pixel = row + x;
+				const elevation = heights[pixel];
+				const leftHeight = heights[pixel - (x > 0 ? 1 : 0)];
+				const rightHeight = heights[pixel + (x < width - 1 ? 1 : 0)];
+				const upperHeight = heights[pixel - (y > 0 ? width : 0)];
+				const lowerHeight = heights[pixel + (y < height - 1 ? width : 0)];
+				const relief = (leftHeight - rightHeight + upperHeight - lowerHeight) * .028;
+				const output = pixel * 4;
+				if (mode === VIEW_HEIGHT) {
+					const value = clampByte(elevation + relief * 32);
+					pixels[output] = value;
+					pixels[output + 1] = value;
+					pixels[output + 2] = value;
+					pixels[output + 3] = 255;
+					continue;
+				}
+				const materialOffset = pixel * materialCount;
+				const textureOffset = (textureRow + (x & tileMask)) * 4;
+				let red = tileWater[textureOffset] * weights[materialOffset] + tileSand[textureOffset] * weights[materialOffset + 1] + tileSnow[textureOffset] * weights[materialOffset + 2] + tileForest[textureOffset] * weights[materialOffset + 3] + tileMeadow[textureOffset] * weights[materialOffset + 4] + tileMountains[textureOffset] * weights[materialOffset + 5];
+				let green = tileWater[textureOffset + 1] * weights[materialOffset] + tileSand[textureOffset + 1] * weights[materialOffset + 1] + tileSnow[textureOffset + 1] * weights[materialOffset + 2] + tileForest[textureOffset + 1] * weights[materialOffset + 3] + tileMeadow[textureOffset + 1] * weights[materialOffset + 4] + tileMountains[textureOffset + 1] * weights[materialOffset + 5];
+				let blue = tileWater[textureOffset + 2] * weights[materialOffset] + tileSand[textureOffset + 2] * weights[materialOffset + 1] + tileSnow[textureOffset + 2] * weights[materialOffset + 2] + tileForest[textureOffset + 2] * weights[materialOffset + 3] + tileMeadow[textureOffset + 2] * weights[materialOffset + 4] + tileMountains[textureOffset + 2] * weights[materialOffset + 5];
+				if (mode === VIEW_PREVIEW) {
+					const shade = Math.max(.58, Math.min(1.3, .86 + (elevation - 92) * .0007 + relief));
+					red *= shade;
+					green *= shade;
+					blue *= shade;
+				}
+				pixels[output] = red / 255;
+				pixels[output + 1] = green / 255;
+				pixels[output + 2] = blue / 255;
+				pixels[output + 3] = 255;
+			}
+		}
+		context.putImageData(image, 0, 0, left, top, right - left + 1, bottom - top + 1);
+	}
+
+	function flush() {
+		renderQueued = false;
+		const rect = paint.takeDirty();
+		if (rect) renderRect(rect.x0, rect.y0, rect.x1, rect.y1);
+	}
+
+	function requestRender() {
+		if (renderQueued) return;
+		renderQueued = true;
+		requestAnimationFrame(flush);
+	}
+
+	function renderAll() {
+		paint.takeDirty();
+		renderRect(0, 0, width - 1, height - 1);
+	}
+
+	return {
+		renderRect: renderRect,
+		renderAll: renderAll,
+		requestRender: requestRender,
+		flush: flush,
+		setMode: function (next) {
+			if (next !== VIEW_PREVIEW && next !== VIEW_TEXTURE && next !== VIEW_HEIGHT) return;
+			if (next === mode) return;
+			mode = next;
+			renderAll();
+		},
+		exportPng: function (name) {
+			canvas.toBlob(function (blob) {
+				if (!blob) return;
+				const url = URL.createObjectURL(blob);
+				const link = document.createElement('a');
+				link.href = url;
+				link.download = name;
+				document.body.appendChild(link);
+				link.click();
+				link.remove();
+				setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+			}, 'image/png');
+		},
+		toMapPoint: function (clientX, clientY) {
+			const bounds = canvas.getBoundingClientRect();
+			if (bounds.width <= 0 || bounds.height <= 0) return null;
+			const x = (clientX - bounds.left) / bounds.width * width;
+			const y = (clientY - bounds.top) / bounds.height * height;
+			point.x = x < 0 ? 0 : x > width - 1 ? width - 1 : x;
+			point.y = y < 0 ? 0 : y > height - 1 ? height - 1 : y;
+			return point;
+		}
+	};
+}
+
+if (typeof module !== 'undefined') module.exports = { viewCreate };
