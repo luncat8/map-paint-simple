@@ -70,6 +70,7 @@ function uiInit() {
 	redoControl.addEventListener('click', handleRedoClick);
 	$('exportButton').addEventListener('click', handleExportClick);
 	$('resetButton').addEventListener('click', handleResetClick);
+	$('clearButton').addEventListener('click', handleClearClick);
 	$('smoothBiomes').addEventListener('click', handleSmoothBiomes);
 	$('smoothLand').addEventListener('click', handleSmoothLand);
 	$('smoothHeight').addEventListener('click', handleSmoothHeight);
@@ -185,6 +186,11 @@ function handleSmoothHeight() {
 function handleResetClick() {
 	app.terrain.reset();
 	showToast('Island reset to its starting shape');
+}
+
+function handleClearClick() {
+	app.terrain.clear();
+	showToast('Canvas cleared to flat water');
 }
 
 function handleExportClick() {

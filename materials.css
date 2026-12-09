@@ -319,6 +319,15 @@
 	flex: 1 0 14px;
 }
 
+.panel-actions {
+	display: flex;
+	gap: 8px;
+}
+
+.panel-actions .reset-button {
+	flex: 1;
+}
+
 .reset-button {
 	display: flex;
 	min-height: 36px;

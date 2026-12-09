@@ -60,6 +60,7 @@ function terrainInit() {
 		smoothLand: smoothLandform,
 		smoothHeight: smoothHeightmap,
 		reset: resetMap,
+		clear: clearMap,
 		undo: undoMap,
 		redo: redoMap,
 		canUndo: canUndo,
@@ -572,6 +573,16 @@ function smoothHeightmap() {
 function resetMap() {
 	pendingHistory = captureMap();
 	createInitialMap();
+	scheduleRender();
+	commitHistory();
+}
+
+// blank water floor: every pixel water-only, flat at the water height (20); texture tiles untouched, so painting starts from open sea
+function clearMap() {
+	pendingHistory = captureMap();
+	terrainWeights.fill(0);
+	for (let offset = 0; offset < terrainWeights.length; offset += MATERIAL_COUNT) terrainWeights[offset] = 255;
+	heightValues.fill(MATERIAL_HEIGHTS[MATERIAL_INDEX.water]);
 	scheduleRender();
 	commitHistory();
 }
