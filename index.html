@@ -121,6 +121,7 @@
 						<button class="view-button" data-view="texture" type="button" aria-pressed="false">Texture</button>
 						<button class="view-button" data-view="height" type="button" aria-pressed="false">Height</button>
 					</div>
+					<label class="wrap-toggle" for="wrapXY" title="Brush strokes continue seamlessly across left/right and top/bottom map edges"><input id="wrapXY" type="checkbox"><span>Wrap XY</span></label>
 				</div>
 			</div>
 			<div class="canvas-stage">
@@ -130,8 +131,15 @@
 				</div>
 			</div>
 			<div class="canvas-footer">
-				<div class="paint-hint"><span class="hint-mouse" aria-hidden="true">◉</span><span>Drag to paint</span><i></i><span>Scroll to resize</span><i></i><span>1–6 biomes · B/S/N edges</span></div>
-				<div class="canvas-view-status"><span id="viewStatus">Composite view</span><i></i><span>100%</span></div>
+				<div class="paint-hint"><span class="hint-mouse" aria-hidden="true">◉</span><span>Drag to paint</span><i></i><span>Scroll to resize</span><i></i><span>Space/right-drag to pan · Ctrl+scroll to zoom</span></div>
+				<div class="canvas-footer-tools">
+					<div class="canvas-view-status"><span id="viewStatus">Composite view</span></div>
+					<div class="zoom-controls" role="group" aria-label="Canvas zoom">
+						<button id="zoomOut" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+						<button id="zoomReset" type="button" aria-label="Reset zoom and pan" title="Reset zoom and pan"><span id="zoomPercent">100%</span></button>
+						<button id="zoomIn" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+					</div>
+				</div>
 			</div>
 		</section>
 

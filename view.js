@@ -3,8 +3,10 @@
 const VIEW_PREVIEW = 'preview';
 const VIEW_TEXTURE = 'texture';
 const VIEW_HEIGHT = 'height';
+const VIEW_ZOOM_MIN = .5;
+const VIEW_ZOOM_MAX = 4;
 
-function viewCreate(canvas, paint, biomes) {
+function viewCreate(canvas, paint, biomes, frame) {
 	const context = canvas.getContext('2d', { alpha: false });
 	const width = paint.width;
 	const height = paint.height;
@@ -17,6 +19,10 @@ function viewCreate(canvas, paint, biomes) {
 	const point = { x: 0, y: 0 };
 	let mode = VIEW_PREVIEW;
 	let renderQueued = false;
+	let zoom = 1;
+	let offsetX = 0;
+	let offsetY = 0;
+	let zoomListener = null;
 
 	function renderRect(x0, y0, x1, y1) {
 		const left = Math.max(0, x0 - 1);
@@ -32,6 +38,7 @@ function viewCreate(canvas, paint, biomes) {
 		const tileForest = tiles[3];
 		const tileMeadow = tiles[4];
 		const tileMountains = tiles[5];
+		const wraps = paint.wrapsXY();
 		for (let y = top; y <= bottom; y++) {
 			const row = y * width;
 			const textureRow = (y & tileMask) * tileSize;
@@ -52,10 +59,10 @@ function viewCreate(canvas, paint, biomes) {
 				let green = tileWater[textureOffset + 1] * weights[materialOffset] + tileSand[textureOffset + 1] * weights[materialOffset + 1] + tileSnow[textureOffset + 1] * weights[materialOffset + 2] + tileForest[textureOffset + 1] * weights[materialOffset + 3] + tileMeadow[textureOffset + 1] * weights[materialOffset + 4] + tileMountains[textureOffset + 1] * weights[materialOffset + 5];
 				let blue = tileWater[textureOffset + 2] * weights[materialOffset] + tileSand[textureOffset + 2] * weights[materialOffset + 1] + tileSnow[textureOffset + 2] * weights[materialOffset + 2] + tileForest[textureOffset + 2] * weights[materialOffset + 3] + tileMeadow[textureOffset + 2] * weights[materialOffset + 4] + tileMountains[textureOffset + 2] * weights[materialOffset + 5];
 				if (mode === VIEW_PREVIEW) {
-					const leftHeight = heights[pixel - (x > 0 ? 1 : 0)];
-					const rightHeight = heights[pixel + (x < width - 1 ? 1 : 0)];
-					const upperHeight = heights[pixel - (y > 0 ? width : 0)];
-					const lowerHeight = heights[pixel + (y < height - 1 ? width : 0)];
+					const leftHeight = heights[x > 0 ? pixel - 1 : wraps ? pixel + width - 1 : pixel];
+					const rightHeight = heights[x < width - 1 ? pixel + 1 : wraps ? pixel - width + 1 : pixel];
+					const upperHeight = heights[y > 0 ? pixel - width : wraps ? pixel + (height - 1) * width : pixel];
+					const lowerHeight = heights[y < height - 1 ? pixel + width : wraps ? pixel - (height - 1) * width : pixel];
 					const relief = (leftHeight - rightHeight + upperHeight - lowerHeight) * .028;
 					const shade = Math.max(.58, Math.min(1.3, .86 + (elevation - 92) * .0007 + relief));
 					red *= shade;
@@ -69,6 +76,33 @@ function viewCreate(canvas, paint, biomes) {
 			}
 		}
 		context.putImageData(image, 0, 0, left, top, right - left + 1, bottom - top + 1);
+	}
+
+	function applyTransform() {
+		canvas.style.transform = 'translate(' + offsetX + 'px, ' + offsetY + 'px) scale(' + zoom + ')';
+		if (zoomListener) zoomListener(Math.round(zoom * 100));
+	}
+
+	function setZoomAt(nextZoom, clientX, clientY) {
+		const next = Math.max(VIEW_ZOOM_MIN, Math.min(VIEW_ZOOM_MAX, nextZoom));
+		if (next === zoom) return;
+		const bounds = canvas.getBoundingClientRect();
+		if (bounds.width <= 0 || bounds.height <= 0 || frame.clientWidth <= 0 || frame.clientHeight <= 0) {
+			zoom = next;
+			applyTransform();
+			return;
+		}
+		const frameBounds = frame.getBoundingClientRect();
+		const localX = clientX - frameBounds.left - frame.clientLeft;
+		const localY = clientY - frameBounds.top - frame.clientTop;
+		const mapX = (clientX - bounds.left) / bounds.width;
+		const mapY = (clientY - bounds.top) / bounds.height;
+		const baseWidth = frame.clientWidth;
+		const baseHeight = frame.clientHeight;
+		zoom = next;
+		offsetX = localX - mapX * baseWidth * zoom;
+		offsetY = localY - mapY * baseHeight * zoom;
+		applyTransform();
 	}
 
 	function renderDirty() {
@@ -97,6 +131,31 @@ function viewCreate(canvas, paint, biomes) {
 		renderAll: renderAll,
 		requestRender: requestRender,
 		flush: flush,
+		setZoomListener: function (listener) {
+			zoomListener = listener;
+			if (zoomListener) zoomListener(Math.round(zoom * 100));
+		},
+		zoomIn: function (clientX, clientY) {
+			const bounds = frame.getBoundingClientRect();
+			setZoomAt(zoom * 1.2, clientX === undefined ? bounds.left + bounds.width * .5 : clientX, clientY === undefined ? bounds.top + bounds.height * .5 : clientY);
+		},
+		zoomOut: function (clientX, clientY) {
+			const bounds = frame.getBoundingClientRect();
+			setZoomAt(zoom / 1.2, clientX === undefined ? bounds.left + bounds.width * .5 : clientX, clientY === undefined ? bounds.top + bounds.height * .5 : clientY);
+		},
+		zoomAt: setZoomAt,
+		panBy: function (deltaX, deltaY) {
+			offsetX += deltaX;
+			offsetY += deltaY;
+			applyTransform();
+		},
+		resetView: function () {
+			zoom = 1;
+			offsetX = 0;
+			offsetY = 0;
+			applyTransform();
+		},
+		zoomPercent: function () { return Math.round(zoom * 100); },
 		setMode: function (next) {
 			if (next !== VIEW_PREVIEW && next !== VIEW_TEXTURE && next !== VIEW_HEIGHT) return;
 			if (next === mode) return;
@@ -122,8 +181,13 @@ function viewCreate(canvas, paint, biomes) {
 			if (bounds.width <= 0 || bounds.height <= 0) return null;
 			const x = (clientX - bounds.left) / bounds.width * width;
 			const y = (clientY - bounds.top) / bounds.height * height;
-			point.x = x < 0 ? 0 : x > width - 1 ? width - 1 : x;
-			point.y = y < 0 ? 0 : y > height - 1 ? height - 1 : y;
+			if (paint.wrapsXY()) {
+				point.x = ((x % width) + width) % width;
+				point.y = ((y % height) + height) % height;
+			} else {
+				point.x = x < 0 ? 0 : x > width - 1 ? width - 1 : x;
+				point.y = y < 0 ? 0 : y > height - 1 ? height - 1 : y;
+			}
 			return point;
 		}
 	};

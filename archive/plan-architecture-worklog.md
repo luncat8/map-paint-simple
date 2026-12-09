@@ -22,3 +22,13 @@ next: manual browser pass at desktop and mobile widths, then JSON save/load and 
 - Validation: syntax checks, core self-test and jsdom smoke passed; each suite reported failures=0.
 - Decision: port the behavioral fixes from 7d11c501 into the split modules, not the old terrain monolith. Export leaves any scheduled frame in place to handle subsequent edits.
 - Next: add a biome-independent flatten brush and validate on desktop and touch devices.
+
+### Canvas navigation and seam wrapping
+- view.js, input.js, ui.js, main.js — zoom/pan navigation, pointer-to-map projection, and view status wiring (feature).
+- paint.js — optional toroidal stamps and shortest-path strokes; view.js — wrap-aware relief edges (feature).
+- index.html, canvas.css — wrap toggle, zoom controls, and navigation hints (feature).
+- experiments/selftest.js, experiments/dom_smoke.js — wrap edge, zoom, pan gesture, and map-resolution checks.
+- validation: syntax checks, selftest and jsdom smoke passed; failures=0; git diff --check clean.
+- decision: transform only the displayed canvas; its 960 × 640 backing store remains the authoritative export and painting coordinate space.
+- pitfall: wrapped boundary edits redraw the full map because the dirty rectangle crosses both map edges.
+- next: manually verify zoom anchoring and wrapped strokes at desktop and touch widths.

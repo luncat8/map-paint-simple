@@ -69,12 +69,32 @@ dom.window.addEventListener('load', function () {
 		check('boot.rendered', canvas.__context && canvas.__context.lastRect && canvas.__context.lastRect.w === 960, JSON.stringify(canvas.__context && canvas.__context.lastRect));
 		check('boot.swatches', document.querySelector('.preset-swatch').classList.contains('is-textured'));
 		check('boot.history', document.getElementById('undoButton').disabled === true);
+		click('zoomIn');
+		check('view.zoomIn', document.getElementById('zoomPercent').textContent === '120%');
+		click('zoomReset');
+		check('view.zoomReset', document.getElementById('zoomPercent').textContent === '100%');
+		const wrap = document.getElementById('wrapXY');
+		wrap.checked = true;
+		wrap.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+		check('paint.wrapToggle', dom.window.eval('app.paint.wrapsXY()'));
 
 		const captures = [];
 		canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 960, height: 640 });
 		canvas.setPointerCapture = id => captures.push(id);
 		canvas.hasPointerCapture = () => true;
 		canvas.releasePointerCapture = () => {};
+		const panStart = new dom.window.MouseEvent('pointerdown', { button: 1, clientX: 20, clientY: 30 });
+		Object.defineProperty(panStart, 'pointerId', { value: 12 });
+		canvas.dispatchEvent(panStart);
+		const panMove = new dom.window.MouseEvent('pointermove', { button: 1, clientX: 36, clientY: 42 });
+		Object.defineProperty(panMove, 'pointerId', { value: 12 });
+		canvas.dispatchEvent(panMove);
+		const panEnd = new dom.window.MouseEvent('pointerup', { button: 1, clientX: 36, clientY: 42 });
+		Object.defineProperty(panEnd, 'pointerId', { value: 12 });
+		canvas.dispatchEvent(panEnd);
+		check('view.panGesture', canvas.style.transform.indexOf('translate(16px, 12px)') === 0);
+		click('zoomReset');
+		captures.length = 0;
 		function pointer(type, id) {
 			const event = new dom.window.MouseEvent(type, { button: 0, clientX: 100, clientY: 100 });
 			Object.defineProperty(event, 'pointerId', { value: id });
@@ -117,7 +137,7 @@ dom.window.addEventListener('load', function () {
 		check('view.height', document.getElementById('viewStatus').textContent === 'Heightmap view');
 
 		click('exportButton');
-		check('export.toast', document.getElementById('toast').textContent.indexOf('Exporting Heightmap view') === 0);
+		check('export.mapResolution', document.getElementById('toast').textContent.indexOf('Exporting Heightmap view · 960 × 640 map px') === 0);
 
 		press(']');
 		check('brush.key', Number(document.getElementById('brushSize').value) === 72, 'size=' + document.getElementById('brushSize').value);

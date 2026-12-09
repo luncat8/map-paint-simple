@@ -1,4 +1,4 @@
-/* owns: map workspace, canvas stage, and view toolbar */
+/* owns: map workspace, canvas stage, view toolbar, and navigation controls */
 .workarea {
 	display: grid;
 	min-width: 0;
@@ -101,6 +101,24 @@
 	color: #42684e;
 }
 
+.wrap-toggle {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	color: #728078;
+	font-size: 9px;
+	font-weight: 650;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.wrap-toggle input {
+	width: 13px;
+	height: 13px;
+	margin: 0;
+	accent-color: #5a8664;
+}
+
 .canvas-stage {
 	position: relative;
 	display: flex;
@@ -129,12 +147,33 @@
 	box-shadow: 0 16px 42px rgba(44, 60, 48, .18), 0 2px 8px rgba(44, 60, 48, .12);
 }
 
+.canvas-frame.is-panning,
+.canvas-frame.is-panning #mapCanvas,
+.canvas-frame.can-pan,
+.canvas-frame.can-pan #mapCanvas {
+	cursor: grab;
+}
+
+.canvas-frame.is-panning,
+.canvas-frame.is-panning #mapCanvas {
+	cursor: grabbing;
+}
+
 #mapCanvas {
 	display: block;
 	width: 100%;
 	height: 100%;
 	touch-action: none;
 	cursor: none;
+	transform-origin: 0 0;
+}
+
+#mapCanvas.can-pan {
+	cursor: grab;
+}
+
+#mapCanvas.is-panning {
+	cursor: grabbing;
 }
 
 .brush-cursor {
@@ -196,7 +235,45 @@
 	background: #c7cec8;
 }
 
+.canvas-footer-tools {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+
 .canvas-view-status {
 	font-variant-numeric: tabular-nums;
 }
 
+.zoom-controls {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	padding: 2px;
+	border: 1px solid #edf0eb;
+	border-radius: 7px;
+	background: #f7f8f6;
+}
+
+.zoom-controls button {
+	min-width: 23px;
+	height: 22px;
+	padding: 0 5px;
+	border-radius: 5px;
+	background: transparent;
+	color: #65746a;
+	font-size: 13px;
+	font-weight: 650;
+	line-height: 1;
+}
+
+.zoom-controls button:hover {
+	background: #fff;
+	color: #42684e;
+}
+
+#zoomReset {
+	min-width: 39px;
+	font-size: 9px;
+	font-variant-numeric: tabular-nums;
+}

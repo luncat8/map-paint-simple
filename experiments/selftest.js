@@ -135,6 +135,20 @@ for (let pixel = 0; pixel < paint.count; pixel++) {
 check('paint.weightSum', weightBugs === 0, 'bad=' + weightBugs);
 check('paint.island', waterPixels > 100 && landPixels > 100, 'water=' + waterPixels + ' land=' + landPixels);
 
+const wrapPaint = api.paintCreate(32, 32, biomes);
+wrapPaint.setTarget('height', false);
+wrapPaint.setMode('none');
+wrapPaint.setBrushSize(8);
+wrapPaint.setBiome(api.BIOME_INDEX.snow);
+wrapPaint.setWrapXY(true);
+wrapPaint.beginStroke();
+wrapPaint.stamp(1, 1);
+wrapPaint.endStroke();
+const wrappedCorner = (31 * 32 + 31) * 6 + api.BIOME_INDEX.snow;
+const wrappedDirty = wrapPaint.takeDirty();
+check('paint.wrapXYCorner', wrapPaint.weights[wrappedCorner] === 255);
+check('paint.wrapXYDirty', wrappedDirty.x0 === 0 && wrappedDirty.y0 === 0 && wrappedDirty.x1 === 31 && wrappedDirty.y1 === 31);
+
 const fixedPaint = api.paintCreate(32, 32, biomes);
 const fixedWeights = fixedPaint.weights.slice();
 fixedPaint.setTarget('texture', false);
@@ -222,7 +236,21 @@ for (let pixel = 0; pixel < paint.count; pixel++) {
 check('refine.landWater', waterChanged === 0, 'changed=' + waterChanged);
 
 const viewCanvas = makeCanvas(160, 120);
-const view = api.viewCreate(viewCanvas, paint, biomes);
+const viewFrame = {
+	clientWidth: 160,
+	clientHeight: 120,
+	clientLeft: 0,
+	clientTop: 0,
+	getBoundingClientRect: function () { return { left: 0, top: 0, width: 160, height: 120 }; }
+};
+const view = api.viewCreate(viewCanvas, paint, biomes, viewFrame);
+view.zoomIn(80, 60);
+check('view.zoomTransform', view.zoomPercent() === 120 && viewCanvas.style.transform.indexOf('scale(1.2)') !== -1);
+view.resetView();
+paint.setWrapXY(true);
+const wrappedPoint = view.toMapPoint(-10, 130);
+check('view.mapSpaceWrap', wrappedPoint.x === 150 && wrappedPoint.y === 10);
+paint.setWrapXY(false);
 view.renderAll();
 const image = viewCanvas.context.lastImage;
 check('view.fullRect', viewCanvas.context.lastRect.w === 160 && viewCanvas.context.lastRect.h === 120, 'w=' + viewCanvas.context.lastRect.w + ' h=' + viewCanvas.context.lastRect.h);
@@ -253,6 +281,7 @@ const exportPixel = 50 * paint.width + 70;
 check('view.pendingHeight', image.data[exportPixel * 4] !== paint.heights[exportPixel]);
 view.exportPng('height.png');
 check('view.exportRawHeight', exportedRawHeight);
+check('view.exportMapResolution', viewCanvas.width === 160 && viewCanvas.height === 120);
 
 let start = Date.now();
 const wideBiomes = api.biomesCreate(256);

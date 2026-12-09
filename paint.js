@@ -72,6 +72,7 @@ function paintCreate(width, height, biomes) {
 	let fieldListener = null;
 	let historyListener = null;
 	let brushListener = null;
+	let wrapXY = false;
 	const undoHistory = [];
 	const redoHistory = [];
 	const snapshotBytes = count * (materialCount + 1);
@@ -160,6 +161,10 @@ function paintCreate(width, height, biomes) {
 		heights[pixel] = Math.round(current + (target - current) * opacity);
 	}
 
+	function wrapIndex(value, limit) {
+		return ((value % limit) + limit) % limit;
+	}
+
 	function stamp(centerX, centerY) {
 		if (!brush.texture && !brush.height) return;
 		const radius = brush.size * .5;
@@ -167,10 +172,14 @@ function paintCreate(width, height, biomes) {
 		const spread = brush.mode === PAINT_MODE_SPREAD;
 		const reach = spread ? radius * 1.38 : radius;
 		const reachSquared = reach * reach;
-		const left = Math.max(0, Math.floor(centerX - reach));
-		const right = Math.min(width - 1, Math.ceil(centerX + reach));
-		const top = Math.max(0, Math.floor(centerY - reach));
-		const bottom = Math.min(height - 1, Math.ceil(centerY + reach));
+		const rawLeft = Math.floor(centerX - reach);
+		const rawRight = Math.ceil(centerX + reach);
+		const rawTop = Math.floor(centerY - reach);
+		const rawBottom = Math.ceil(centerY + reach);
+		const left = wrapXY ? rawLeft : Math.max(0, rawLeft);
+		const right = wrapXY ? rawRight : Math.min(width - 1, rawRight);
+		const top = wrapXY ? rawTop : Math.max(0, rawTop);
+		const bottom = wrapXY ? rawBottom : Math.min(height - 1, rawBottom);
 		if (right < left || bottom < top) return;
 		const inner = brush.mode === PAINT_MODE_HARD ? 1 : brush.hardness;
 		const featherRange = 1 - inner;
@@ -178,13 +187,15 @@ function paintCreate(width, height, biomes) {
 		const targetHeight = brush.customHeight ? brush.heightLevel : biomes.defs[brush.biome].elevation;
 		for (let y = top; y <= bottom; y++) {
 			const dy = y - centerY;
-			const row = y * width;
+			const mapY = wrapXY ? wrapIndex(y, height) : y;
+			const row = mapY * width;
 			for (let x = left; x <= right; x++) {
 				const dx = x - centerX;
 				const distanceSquared = dx * dx + dy * dy;
 				if (distanceSquared > reachSquared) continue;
 				let distance = Math.sqrt(distanceSquared) / reach;
-				if (spread) distance *= .72 + .56 * noiseRand(x, y, 991);
+				const mapX = wrapXY ? wrapIndex(x, width) : x;
+				if (spread) distance *= .72 + .56 * noiseRand(mapX, mapY, 991);
 				if (distance >= 1) continue;
 				let opacity = opacityBase;
 				if (brush.mode !== PAINT_MODE_HARD) {
@@ -196,18 +207,25 @@ function paintCreate(width, height, biomes) {
 					opacity *= edge;
 				}
 				if (opacity <= 0) continue;
-				const pixel = row + x;
+				const pixel = row + mapX;
 				if (brush.texture) paintMaterial(pixel, opacity);
 				if (brush.height) paintHeight(pixel, targetHeight, opacity);
 				changed = true;
 			}
 		}
-		touch(left, top, right, bottom);
+		if (wrapXY && (left < 0 || right >= width || top < 0 || bottom >= height)) markAllDirty();
+		else touch(Math.max(0, left), Math.max(0, top), Math.min(width - 1, right), Math.min(height - 1, bottom));
 	}
 
 	function strokeTo(fromX, fromY, toX, toY) {
-		const dx = toX - fromX;
-		const dy = toY - fromY;
+		let dx = toX - fromX;
+		let dy = toY - fromY;
+		if (wrapXY && dx > width * .5) dx -= width;
+		if (wrapXY && dx < -width * .5) dx += width;
+		if (wrapXY && dy > height * .5) dy -= height;
+		if (wrapXY && dy < -height * .5) dy += height;
+		toX = fromX + dx;
+		toY = fromY + dy;
 		const distance = Math.sqrt(dx * dx + dy * dy);
 		const spacing = Math.max(1, brush.size * .11);
 		const steps = Math.max(1, Math.ceil(distance / spacing));
@@ -276,6 +294,10 @@ function paintCreate(width, height, biomes) {
 			if (target === 'texture') brush.texture = enabled;
 			if (target === 'height') brush.height = enabled;
 		},
+		setWrapXY: function (enabled) {
+			wrapXY = Boolean(enabled);
+		},
+		wrapsXY: function () { return wrapXY; },
 		setCustomHeight: function (enabled) {
 			brush.customHeight = Boolean(enabled);
 		},

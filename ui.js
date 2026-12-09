@@ -46,6 +46,8 @@ function uiInit(app) {
 		paintHeight: $('paintHeight'),
 		blendHelp: $('blendDescription'),
 		viewStatus: $('viewStatus'),
+		wrapXY: $('wrapXY'),
+		zoomPercent: $('zoomPercent'),
 		toast: $('toast')
 	};
 
@@ -55,6 +57,11 @@ function uiInit(app) {
 	uiRefs.undo.addEventListener('click', function () { app.paint.undo(); });
 	uiRefs.redo.addEventListener('click', function () { app.paint.redo(); });
 	$('exportButton').addEventListener('click', handleExportClick);
+	$('zoomIn').addEventListener('click', function () { app.view.zoomIn(); });
+	$('zoomOut').addEventListener('click', function () { app.view.zoomOut(); });
+	$('zoomReset').addEventListener('click', app.view.resetView);
+	uiRefs.wrapXY.addEventListener('change', function () { app.paint.setWrapXY(uiRefs.wrapXY.checked); });
+	app.view.setZoomListener(function (percent) { uiRefs.zoomPercent.textContent = percent + '%'; });
 	$('resetButton').addEventListener('click', handleResetClick);
 	$('clearButton').addEventListener('click', handleClearClick);
 	$('smoothBiomes').addEventListener('click', handleSmoothBorders);
@@ -249,7 +256,7 @@ function handleClearClick() {
 
 function handleExportClick() {
 	uiApp.view.exportPng('terrain-' + activeView + '.png');
-	showToast('Exporting ' + VIEW_LABELS[activeView] + ' PNG');
+	showToast('Exporting ' + VIEW_LABELS[activeView] + ' · ' + uiApp.paint.width + ' × ' + uiApp.paint.height + ' map px');
 }
 
 function handleTextureFile(event) {

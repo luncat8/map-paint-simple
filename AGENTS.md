@@ -58,12 +58,12 @@ getObj().data().action()
 	paint.js — owns biome weight and height fields, brush stamping, dirty tracking, and history. edit for brush semantics and undo policy.
 	mapgen.js — owns the procedural starting island. edit for island shape and biome distribution.
 	refine.js — owns biome border, biome shape, and height filters. edit for filter radii and land/water rules.
-	view.js — owns canvas composition, view modes, dirty-rect redraw, and PNG export. edit for shading and output.
-	ui.js — owns terrain controls, palette, status feedback, and shortcuts. edit for editor interactions.
-	input.js — owns pointer painting, wheel brush sizing, and the brush cursor. edit for stroke driving and cursor placement.
+	view.js — owns canvas composition, navigation transforms, view modes, dirty-rect redraw, and map-resolution PNG export. edit for map-space projection and output.
+	ui.js — owns terrain controls, palette, status feedback, shortcuts, and navigation controls. edit for editor interactions.
+	input.js — owns pointer painting, pan gestures, wheel zoom/brush sizing, and the brush cursor. edit for stroke driving and cursor placement.
 	styles.css — owns shared theme, shell, and top-level layout. edit for base presentation.
 	materials.css — owns palette, material picker, and texture import card. edit for terrain selection styling.
-	canvas.css — owns canvas workspace and view toolbar styling. edit for the drawing stage.
+	canvas.css — owns canvas workspace, navigation controls, and view toolbar styling. edit for the drawing stage.
 	controls.css — owns brush and refinement control styling. edit for settings components.
 	responsive.css — owns breakpoints and reduced-motion rules. edit for responsive layout.
 - new code goes to its owner, never appended "because the file is already there". no owner exists -> new file + header + map entry.
