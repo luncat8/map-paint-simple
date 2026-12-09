@@ -154,29 +154,39 @@ Shortcuts: `1`–`6` biome, `B`/`S`/`N` edge mode, `[`/`]` brush size, `M` smoot
 | `mapgen.js` | procedural starting island | island shape and biome distribution |
 | `refine.js` | border, shape, and height filters | filter radii and land/water rules |
 | `view.js` | composition, view modes, dirty-rect redraw, PNG export | shading and output |
+| `project.js` | `.mappaint` container codec, staging validation, unsaved-changes flag | format version, limits, payload layout |
 | `ui.js` | control wiring, palette, feedback, shortcuts | labels, controls, keys |
 | `input.js` | pointer, wheel, brush cursor | stroke sampling and pointer handling |
 
 ## Validation
 
 - `node --check` on every touched script.
-- `experiments/selftest.js` loads `noise`, `biomes`, `paint`, `mapgen`, `refine`, and `view` in one script scope with a stub canvas: tile seam, weight invariant, material and fixed-height brush isolation, target clamping, undo/redo, border smooth, shape smooth, landform water preservation, and dirty-rect render.
-- `experiments/dom_smoke.js` boots the real page under jsdom: canvas size and first render, clear, undo/redo, preset click and key, five refinements, view switch, export, and brush shortcuts.
+- `experiments/selftest.js` loads `noise`, `biomes`, `paint`, `mapgen`, `refine`, `view`, and `project` in one script scope with a stub canvas: tile seam, weight invariant, material and fixed-height brush isolation, target clamping, undo/redo, border smooth, shape smooth, landform water preservation, dirty-rect render, and project encode/decode round-trip plus rejection of malformed files.
+- `experiments/dom_smoke.js` boots the real page under jsdom: canvas size and first render, clear, undo/redo, preset click and key, five refinements, view switch, export, brush shortcuts, and project save → cancel → open.
 - Benchmarks log `full_ms`, `stroke_ms`, and `tile_ms` from the same harness; the CPU budget is full render ≤ 40 ms and stroke render ≤ 4 ms. Measured at 960 × 640: `tile_ms=169`, `mapgen_ms=102`, `full_ms=31`, `stroke_ms=0.93`, weights 3.52 MB. Full render runs only on discrete actions, so the stroke figure is the interactive budget.
-- Manual pass: paint each material with both targets, each edge mode, hardness extremes, fixed-height-only painting at low/high levels, all five refinements, including borders followed by both shape actions, undo/redo, import, all views, export immediately after painting (including raw height), reset and clear at desktop and mobile widths. Pan and zoom with Wrap XY on and off; paint and refine across each seam and verify the repeated view and exported single tile.
+- Manual pass: paint each material with both targets, each edge mode, hardness extremes, fixed-height-only painting at low/high levels, all five refinements, including borders followed by both shape actions, undo/redo, import, all views, export immediately after painting (including raw height), reset and clear at desktop and mobile widths. Pan and zoom with Wrap XY on and off; paint and refine across each seam and verify the repeated view and exported single tile. Save and reopen a project with imported textures; try both buttons and both shortcuts.
 
 ## Roadmap
 
-1. **Zoom and pan** — keep the transform in the view and painting in map space; preserve map-resolution export.
-2. **Performance and game export** — measure small and maximum strokes, full redraws, refinement and export on desktop and mobile. Report median and tail latencies before considering larger maps or a GPU renderer. Add per-layer PNGs and a compact runtime weight export as needed; neither is a project format.
-3. **Project save/load** — implement the editable document format below independently of raster export and future map-size presets.
+1. **Performance and game export** — measure small and maximum strokes, full redraws, refinement and export on desktop and mobile. Report median and tail latencies before considering larger maps or a GPU renderer. Add per-layer PNGs and a compact runtime weight export as needed; neither is a project format.
+2. **Compressed project variant** — record typical `.mappaint` sizes from real sessions and add a deflate layer to the container only if downloads justify the extra code path.
 
 
 ## Editable project format
 
 ### What belongs in the file
 
-A project stores **elevation and all six material weights**, not a rendered map. Both fields can be painted independently; neither can be derived from the other. A border image or binary transparency mask loses the material identities and soft blends. Even a dominant-biome map plus one opacity channel cannot recover pixels where three or more materials overlap. A heightmap and six lossless weight planes would be sufficient for the terrain, but the packed fields below are simpler to read and validate. Keep heightmap PNGs, masks and other game assets as separate exports.
+A project stores **elevation and all six material weights**, not a rendered map. Both fields are painted independently and every view is derived from them, so the file must carry both exactly.
+
+Smaller candidates were evaluated as the project format:
+
+| Candidate | Keeps | Loses |
+| --- | --- | --- |
+| heightmap + border image | relief, coastline outline | borders are derived from the weights, not a stored field: no material identity on either side, no blend width, junctions collapse to a line |
+| heightmap + transparency mask | relief, one soft or binary edge | a single alpha channel cannot name the two materials at a blend, so every mixed pixel is ambiguous, and three- or four-way overlaps have no encoding at all |
+| dominant label + alpha | relief, labels, two-way blends approximately | exact weights; decode quantizes, so every save/load cycle drifts and later painting or refinement operates on an approximation |
+
+The first two are the right shape for **game exports** — a grayscale height PNG and a mask PNG per layer — and stay separate commands. As the editable project they are lossy: blend and spread brushes plus the border filter write wide soft gradients, and junctions of three or four materials are ordinary, so a reload would hand back a different document. The packed fields below round-trip byte-for-byte at 4.1 MiB uncompressed — small enough that version 1 ships no container compression; measure typical files before adding a deflate layer.
 
 Also persist Wrap XY, the ordered custom texture library (including unassigned entries), and its assignments to biome slots. The source is the cropped square image used to build the tile, with alpha preserved; the slot-specific procedural backing and seam blend are regenerated with the versioned tile policy. Use the cropped sources, not the original files or paths: the project stays portable offline and does not retain unused full-resolution images. Reset targets the procedural starting island as it does in a new session. Undo/redo, zoom, pan, brush settings and view mode are session state, not project data.
 
@@ -192,16 +202,19 @@ Use a single binary `Blob`: no zip dependency, no base64 expansion, and no canva
 | Weights | `width × height × 6` raw unsigned bytes, interleaved in `water`, `sand`, `snow`, `forest`, `meadow`, `mountains` order; each pixel sums to 255 |
 | Texture payloads | One PNG per texture entry, concatenated in manifest order |
 
-`textures` is an ordered array of `{id, name, byteLength}` entries. IDs are unique project-local integers; names are display text, not paths. `slots` maps the six canonical biome IDs to a texture ID or `null` for built-in. Several slots may share an ID; reordering the library does not change assignments. PNGs carry straight color and alpha as supported by Canvas; the numeric terrain fields round-trip byte-for-byte. The default terrain payload is 4,300,800 bytes (about 4.1 MiB) before metadata and textures. Start uncompressed; measure typical files before adding a compressed variant.
+`textures` is an ordered array of `{id, name, byteLength}` entries; `id` is the entry's zero-based position in that array, and names are display text, not paths. `slots` is an array of six entries in `water`, `sand`, `snow`, `forest`, `meadow`, `mountains` order, each a texture ID or `null` for built-in. Several slots may share an ID; reordering the library does not change assignments. PNGs carry straight color and alpha as supported by Canvas; the numeric terrain fields round-trip byte-for-byte. The default terrain payload is 4,300,800 bytes (about 4.1 MiB) before metadata and textures. Start uncompressed; measure typical files before adding a compressed variant.
 
 ### Save and open behavior
 
-- **Save Project** captures one coherent snapshot after the current stroke commits, then downloads it. **Open Project** uses a local file picker and replaces the document only after successful validation and confirmation if there are unsaved changes. PNG export remains a separate command.
+- Ownership: `project.js` owns the container codec, staging validation, and the unsaved-changes flag; `ui.js` owns the Save/Open buttons, the file picker, and the commit into the editor. `paint.clearHistory()` gives a loaded document a fresh undo stack.
+- **Save Project** captures one coherent snapshot after the current stroke commits, then downloads it as `.mappaint`. **Open Project** uses a local file picker and replaces the document only after successful validation and confirmation if there are unsaved changes. PNG export remains a separate command. Shortcuts: `Ctrl/⌘ S` and `Ctrl/⌘ O`.
+- Any change to the fields — stroke, refine, undo, redo, clear, reset — and any edit to the texture library marks the document dirty; a completed save or open clears the flag. While dirty, Open asks first in an in-page dialog: window modals are unreliable inside sandboxed frames, and an inline prompt cannot be blocked.
 - Read the header and bound the manifest before parsing. Reject unsupported versions, dimensions and tile policy; first release accepts only the editor's 960 × 640 map and 256 × 256 texture sources. Check safe lengths and exact file consumption, valid weight sums, slot references, and PNG dimensions before decoding. Use the same limits on both paths: at most 1 MiB manifest, 128 texture entries and 128 MiB total; report an actionable error rather than saving an unreadable file.
-- Decode and stage every asset and both fields before changing editor state. Commit the replacement together, rebuild the texture slots and library, apply Wrap XY, reset undo/redo and navigation, and redraw once. An invalid or canceled open leaves the current map, textures and history intact. Tile policy 1 fixes the procedural defaults and seam rules for version 1; do not silently reinterpret old projects if those rules change.
+- Decode and stage every asset and both fields before changing editor state. Commit the replacement together — fields, Wrap XY, texture library and slots, history, navigation — and redraw once. An invalid or canceled open leaves the current map, textures and history intact. Tile policy 1 fixes the procedural defaults and seam rules for version 1; do not silently reinterpret old projects if those rules change.
 
 ### Acceptance checks
 
-- Round-trip a map with independent height edits, a transition mixing three or more materials, Wrap XY, reordered textures, shared assignments, an unassigned texture and a built-in slot. Compare both terrain buffers byte-for-byte and verify texture assignment and rendered appearance.
-- Reject truncated files, unknown versions, unsupported map or tile dimensions, invalid weight sums, missing texture IDs and corrupt or oversized assets without modifying the open project.
-- Manually save and reopen under `file://` with no network, verify the loaded map is editable with a fresh undo stack, and verify PNG export still produces the same single map tile.
+- Round-trip a map with independent height edits, a transition mixing three or more materials, Wrap XY, reordered textures, shared assignments, an unassigned texture and a built-in slot. Compare both terrain buffers byte-for-byte and verify texture assignment, library order, and rendered appearance.
+- Reject truncated files, unknown versions, unsupported map or tile dimensions, invalid weight sums, missing texture IDs and corrupt or oversized assets without modifying the open project, and report which check failed.
+- Canceling the replace prompt leaves the map, textures and history untouched; accepting applies the project with a fresh undo stack and reset navigation.
+- Manually save and reopen under `file://` with no network, verify the loaded map is editable with a fresh undo stack, verify Save/Open buttons and `Ctrl/⌘ S` / `Ctrl/⌘ O` at desktop and mobile widths, and verify PNG export still produces the same single map tile.
