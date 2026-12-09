@@ -42,3 +42,10 @@ next: manual browser pass at desktop and mobile widths, then JSON save/load and 
 - decision: retain field-only architecture; no strokes are stored. Soft filtering retains blends but increases their width; crisp filtering deliberately removes them.
 - pitfall: repeated view makes the whole frame interactive; reject initial non-wrapped strokes outside the map and update relief on wrap toggles and edge edits.
 - next: manually assess shape strength and repeated-tile painting on desktop and touch devices.
+
+### Texture library
+- Changed: `index.html`, `materials.css`, `ui.js` — batch picker, texture library and terrain slot drag/drop.
+- Changed: `biomes.js` — reusable cropped sources and slot-specific seamless compositing over built-in tiles.
+- Validation: syntax checks, `selftest.js` and `dom_smoke.js` passed (`failures=0`); DOM tests cover partial failures, missing slots, assignment, swap and reorder.
+- Decisions: only unambiguous biome names auto-fill empty slots; other files stay available for manual assignment. Missing slots retain their procedural tile.
+- Next: verify native drag and drop on desktop and click-to-assign on touch.

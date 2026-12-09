@@ -62,7 +62,7 @@ function press(key) {
 }
 
 dom.window.addEventListener('load', function () {
-	setTimeout(function () {
+	setTimeout(async function () {
 		const document = dom.window.document;
 		const canvas = document.getElementById('mapCanvas');
 		check('boot.canvasSize', canvas.width === 960 && canvas.height === 640, 'w=' + canvas.width + ' h=' + canvas.height);
@@ -167,6 +167,35 @@ dom.window.addEventListener('load', function () {
 		press(']');
 		check('brush.key', Number(document.getElementById('brushSize').value) === 72, 'size=' + document.getElementById('brushSize').value);
 
+		const picker = document.getElementById('textureFile');
+		const library = document.getElementById('textureLibrary');
+		const sand = document.querySelector('[data-preset="sand"]');
+		const water = document.querySelector('[data-preset="water"]');
+		check('textures.multiple', picker.multiple);
+		dom.window.createImageBitmap = async function (file) {
+			if (file.name === 'bad.png') throw new Error('Invalid image');
+			return { width: 32, height: 32, close: function () {} };
+		};
+		Object.defineProperty(picker, 'files', {
+			value: ['water-blue.png', 'dunes.png', 'bad.png'].map(name => new dom.window.File([], name))
+		});
+		picker.dispatchEvent(new dom.window.Event('change'));
+		await new Promise(resolve => setTimeout(resolve, 0));
+		check('textures.batch', library.children.length === 2 && !picker.disabled);
+		check('textures.partialFailure', document.getElementById('textureStatus').textContent.includes('1 could not be read'));
+		check('textures.autoMatch', water.title.includes('water-blue.png') && water.draggable);
+		check('textures.missing', sand.classList.contains('is-texture-missing'));
+		const dunes = library.children[1].firstElementChild;
+		dragTo(dunes, sand);
+		check('textures.assign', sand.title.includes('dunes.png') && !sand.classList.contains('is-texture-missing'));
+		dragTo(sand, water);
+		check('textures.swap', sand.title.includes('water-blue.png') && water.title.includes('dunes.png'));
+		dragTo(dunes, library.children[0].firstElementChild);
+		check('textures.reorder', library.children[0].textContent === 'dunes.png' && sand.title.includes('water-blue.png'));
+		sand.click();
+		library.children[0].firstElementChild.click();
+		check('textures.clickAssign', sand.title.includes('dunes.png'));
+
 		dom.window.close();
 		console.log('failures=' + failures.length);
 		process.exit(failures.length ? 1 : 0);
@@ -176,4 +205,13 @@ dom.window.addEventListener('load', function () {
 function registerClickPreset(document, name) {
 	const button = document.querySelector('[data-preset="' + name + '"]');
 	button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+}
+
+function dragTo(source, target) {
+	const dataTransfer = { setData: function () {} };
+	for (const [node, type] of [[source, 'dragstart'], [target, 'dragover'], [target, 'drop'], [source, 'dragend']]) {
+		const event = new dom.window.Event(type, { bubbles: true, cancelable: true });
+		event.dataTransfer = dataTransfer;
+		node.dispatchEvent(event);
+	}
 }

@@ -18,7 +18,9 @@ let uiRefs = null;
 let activePresetName = 'meadow';
 let activeView = 'preview';
 let toastTimer = 0;
-const importedTextureNames = Object.create(null);
+const textureEntries = [];
+const textureSlots = new Map();
+let textureDrag = null;
 
 function uiInit(app) {
 	uiApp = app;
@@ -29,7 +31,7 @@ function uiInit(app) {
 		undo: $('undoButton'),
 		redo: $('redoButton'),
 		textureFile: $('textureFile'),
-		textureName: $('textureFileName'),
+		textureLibrary: $('textureLibrary'),
 		textureStatus: $('textureStatus'),
 		activeName: $('activeTerrainName'),
 		activeDot: $('activeMaterialDot'),
@@ -51,7 +53,20 @@ function uiInit(app) {
 		toast: $('toast')
 	};
 
-	uiRefs.presets.forEach(function (button) { button.addEventListener('click', handlePresetClick); });
+	uiRefs.presets.forEach(function (button) {
+		const name = button.dataset.preset;
+		button.addEventListener('click', handlePresetClick);
+		button.addEventListener('dragstart', function (event) {
+			startTextureDrag(event, { slot: name });
+		});
+		bindTextureDrop(button, function (drag) {
+			if (drag.slot === name) return;
+			const entry = drag.entry || textureSlots.get(drag.slot);
+			if (drag.slot) setTextureSlot(drag.slot, textureSlots.get(name));
+			setTextureSlot(name, entry);
+			uiApp.view.renderAll();
+		});
+	});
 	uiRefs.views.forEach(function (button) { button.addEventListener('click', handleViewClick); });
 	uiRefs.blends.forEach(function (button) { button.addEventListener('click', handleBlendClick); });
 	uiRefs.undo.addEventListener('click', function () { app.paint.undo(); });
@@ -132,11 +147,6 @@ function updateSelectedPreset() {
 	});
 	uiRefs.activeName.textContent = uiApp.biomes.defs[index].label;
 	uiRefs.activeDot.style.backgroundColor = uiApp.biomes.defs[index].dot;
-	const imported = importedTextureNames[activePresetName];
-	uiRefs.textureName.textContent = imported || 'Import texture';
-	uiRefs.textureStatus.textContent = imported
-		? 'Repeats seamlessly on ' + uiApp.biomes.defs[index].label + '.'
-		: 'Adds a repeating texture to the active terrain.';
 	if (!uiRefs.fixedHeight.checked) {
 		uiApp.paint.setHeightLevel(uiApp.paint.heightTarget());
 		syncHeightLevel(uiApp.paint.heightTarget());
@@ -268,26 +278,110 @@ function handleExportClick() {
 	showToast('Exporting ' + VIEW_LABELS[activeView] + ' · ' + uiApp.paint.width + ' × ' + uiApp.paint.height + ' map px');
 }
 
-function handleTextureFile(event) {
-	const file = event.currentTarget.files[0];
-	if (!file) return;
-	const target = activePresetName;
-	const index = BIOME_INDEX[target];
-	uiRefs.textureFile.disabled = true;
-	uiRefs.textureStatus.textContent = 'Making a seamless tile…';
-	uiApp.biomes.importFor(file, index).then(function () {
-		importedTextureNames[target] = file.name;
-		refreshSwatch(target);
-		if (activePresetName === target) updateSelectedPreset();
-		uiRefs.textureFile.disabled = false;
-		uiRefs.textureFile.value = '';
-		uiApp.view.renderAll();
-		showToast('Texture added to ' + uiApp.biomes.defs[index].label);
-	}, function () {
-		uiRefs.textureFile.disabled = false;
-		uiRefs.textureFile.value = '';
-		uiRefs.textureStatus.textContent = 'Could not read that image. Try a PNG, JPG or WebP file.';
-		showToast('Texture could not be imported');
+async function handleTextureFile(event) {
+	const input = event.currentTarget;
+	const files = Array.from(input.files);
+	if (!files.length) return;
+	input.disabled = true;
+	uiRefs.textureStatus.textContent = 'Loading textures…';
+	let loaded = 0;
+	let assigned = false;
+	for (const file of files) {
+		let source;
+		try {
+			source = await uiApp.biomes.decodeTexture(file);
+		} catch {
+			continue;
+		}
+		const entry = { name: file.name, source };
+		textureEntries.push(entry);
+		loaded++;
+		const words = file.name.replace(/\.[^.]+$/, '').toLowerCase().split(/[^a-z0-9]+/);
+		const matches = PRESET_NAMES.filter(function (name) { return words.includes(name); });
+		if (matches.length !== 1 || textureSlots.has(matches[0])) continue;
+		setTextureSlot(matches[0], entry);
+		assigned = true;
+	}
+	if (assigned) uiApp.view.renderAll();
+	if (textureEntries.length) PRESET_NAMES.forEach(updateTextureSlot);
+	renderTextureLibrary();
+	input.value = '';
+	input.disabled = false;
+	const failed = files.length - loaded;
+	uiRefs.textureStatus.textContent = loaded + ' loaded' + (failed ? ' · ' + failed + ' could not be read' : '')
+		+ (textureEntries.length ? '. Red labels use the built-in texture.' : '.');
+}
+
+function setTextureSlot(name, entry) {
+	if (entry) textureSlots.set(name, entry);
+	else textureSlots.delete(name);
+	uiApp.biomes.setTexture(BIOME_INDEX[name], entry && entry.source);
+	refreshSwatch(name);
+	updateTextureSlot(name);
+}
+
+function updateTextureSlot(name) {
+	const button = document.querySelector('[data-preset="' + name + '"]');
+	const entry = textureSlots.get(name);
+	const label = uiApp.biomes.defs[BIOME_INDEX[name]].label;
+	button.draggable = Boolean(entry);
+	button.classList.toggle('is-texture-missing', !entry);
+	button.title = label + ' (' + (BIOME_INDEX[name] + 1) + '): ' + (entry ? entry.name : 'No custom texture; using built-in');
+}
+
+function renderTextureLibrary() {
+	uiRefs.textureLibrary.replaceChildren();
+	textureEntries.forEach(function (entry) {
+		const row = document.createElement('li');
+		const button = document.createElement('button');
+		const preview = entry.source;
+		preview.setAttribute('aria-hidden', 'true');
+		const label = document.createElement('span');
+		label.textContent = entry.name;
+		button.type = 'button';
+		button.draggable = true;
+		button.title = 'Apply ' + entry.name + ' to the active terrain';
+		button.append(preview, label);
+		button.addEventListener('click', function () {
+			setTextureSlot(activePresetName, entry);
+			uiApp.view.renderAll();
+			showToast(entry.name + ' applied to ' + uiApp.biomes.defs[BIOME_INDEX[activePresetName]].label);
+		});
+		button.addEventListener('dragstart', function (event) {
+			startTextureDrag(event, { entry });
+		});
+		bindTextureDrop(button, function (drag) {
+			if (!drag.entry || drag.entry === entry) return;
+			const destination = textureEntries.indexOf(entry);
+			textureEntries.splice(textureEntries.indexOf(drag.entry), 1);
+			textureEntries.splice(destination, 0, drag.entry);
+			renderTextureLibrary();
+		});
+		row.append(button);
+		uiRefs.textureLibrary.append(row);
+	});
+}
+
+function startTextureDrag(event, drag) {
+	if (drag.slot && !textureSlots.has(drag.slot)) {
+		event.preventDefault();
+		return;
+	}
+	textureDrag = drag;
+	event.dataTransfer.setData('text/plain', drag.slot || drag.entry.name);
+	event.currentTarget.addEventListener('dragend', function () { textureDrag = null; }, { once: true });
+}
+
+function bindTextureDrop(node, apply) {
+	node.addEventListener('dragover', function (event) {
+		if (textureDrag) event.preventDefault();
+	});
+	node.addEventListener('drop', function (event) {
+		if (!textureDrag) return;
+		event.preventDefault();
+		const drag = textureDrag;
+		textureDrag = null;
+		apply(drag);
 	});
 }
 

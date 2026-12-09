@@ -79,7 +79,7 @@
 
 			<section class="texture-section" aria-labelledby="textureTitle">
 				<div class="section-heading">
-					<div><p class="eyebrow">02 / CUSTOM</p><h2 id="textureTitle">Texture source</h2></div>
+					<div><p class="eyebrow">02 / CUSTOM</p><h2 id="textureTitle">Texture library</h2></div>
 					<span class="upload-mark" aria-hidden="true">
 						<svg viewBox="0 0 20 20"><path d="M10 13V4m0 0L6.8 7.2M10 4l3.2 3.2M4 12.8v2.9h12v-2.9"/></svg>
 					</span>
@@ -88,11 +88,13 @@
 					<span class="import-icon" aria-hidden="true">
 						<svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="3"/><circle cx="9" cy="9" r="1.6"/><path d="m5 17 4.7-4.3 3.2 2.7 2.3-2 3.8 3.6"/></svg>
 					</span>
-					<span class="import-copy"><strong id="textureFileName">Import texture</strong><small>PNG, JPG or WebP</small></span>
+					<span class="import-copy"><strong>Load textures</strong><small>PNG, JPG or WebP</small></span>
 					<span class="import-plus" aria-hidden="true">+</span>
 				</label>
-				<input id="textureFile" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp">
-				<p id="textureStatus" class="helper-text">Adds a repeating texture to the active terrain.</p>
+				<input id="textureFile" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" multiple>
+				<p class="helper-text">Drag textures onto terrain cells, or click a texture to apply it to the active terrain. Drag between terrain cells to swap.</p>
+				<p id="textureStatus" class="helper-text" role="status"></p>
+				<ul id="textureLibrary" aria-label="Loaded textures"></ul>
 			</section>
 
 			<div class="panel-fill"></div>

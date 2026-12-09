@@ -107,11 +107,13 @@ function biomesCreate(size) {
 	const tileSize = size || BIOME_TILE_SIZE;
 	const count = BIOME_DEFS.length;
 	const tiles = new Array(count);
+	const defaults = new Array(count);
 	const canvases = new Array(count);
 	const contexts = new Array(count);
 
 	for (let index = 0; index < count; index++) {
-		tiles[index] = biomesSynthesize(BIOME_DEFS[index], tileSize);
+		defaults[index] = biomesSynthesize(BIOME_DEFS[index], tileSize);
+		tiles[index] = defaults[index].slice();
 		const canvas = document.createElement('canvas');
 		canvas.width = tileSize;
 		canvas.height = tileSize;
@@ -128,7 +130,12 @@ function biomesCreate(size) {
 		canvases: canvases,
 		getSize: function () { return tileSize; },
 		thumbnail: function (index, side) { return biomesThumbnail(canvases[index], side); },
-		importFor: function (file, index) { return biomesImport(file, index, tileSize, tiles, contexts); }
+		decodeTexture: function (file) { return biomesDecodeTexture(file, tileSize); },
+		setTexture: function (index, source) {
+			const pixels = source ? biomesMakeTile(source, defaults[index], tileSize) : defaults[index];
+			tiles[index].set(pixels);
+			biomesPaintTile(contexts[index], pixels, tileSize);
+		}
 	};
 }
 
@@ -170,30 +177,33 @@ function biomesThumbnail(source, size) {
 	return canvas.toDataURL('image/png');
 }
 
-function biomesImport(file, index, tileSize, tiles, contexts) {
-	return createImageBitmap(file).then(function (bitmap) {
+async function biomesDecodeTexture(file, tileSize) {
+	const bitmap = await createImageBitmap(file);
+	try {
 		const source = document.createElement('canvas');
-		source.width = tileSize;
-		source.height = tileSize;
-		const context = source.getContext('2d', { willReadFrequently: true });
-		const backing = context.createImageData(tileSize, tileSize);
-		backing.data.set(tiles[index]);
-		context.putImageData(backing, 0, 0);
+		source.width = source.height = tileSize;
 		const scale = Math.max(tileSize / bitmap.width, tileSize / bitmap.height);
 		const width = bitmap.width * scale;
 		const height = bitmap.height * scale;
-		context.drawImage(bitmap, (tileSize - width) * .5, (tileSize - height) * .5, width, height);
-		const cropped = context.getImageData(0, 0, tileSize, tileSize).data;
-		const horizontal = new Uint8ClampedArray(cropped.length);
-		const seamless = new Uint8ClampedArray(cropped.length);
-		horizontal.set(cropped);
-		biomesBlendSeam(cropped, horizontal, tileSize, true);
-		seamless.set(horizontal);
-		biomesBlendSeam(horizontal, seamless, tileSize, false);
-		tiles[index].set(seamless);
-		biomesPaintTile(contexts[index], seamless, tileSize);
+		source.getContext('2d').drawImage(bitmap, (tileSize - width) * .5, (tileSize - height) * .5, width, height);
+		return source;
+	} finally {
 		bitmap.close();
-	});
+	}
+}
+
+function biomesMakeTile(source, backing, tileSize) {
+	const canvas = document.createElement('canvas');
+	canvas.width = canvas.height = tileSize;
+	const context = canvas.getContext('2d', { willReadFrequently: true });
+	biomesPaintTile(context, backing, tileSize);
+	context.drawImage(source, 0, 0);
+	const cropped = context.getImageData(0, 0, tileSize, tileSize).data;
+	const horizontal = cropped.slice();
+	biomesBlendSeam(cropped, horizontal, tileSize, true);
+	const seamless = horizontal.slice();
+	biomesBlendSeam(horizontal, seamless, tileSize, false);
+	return seamless;
 }
 
 function biomesBlendSeam(source, target, size, horizontal) {

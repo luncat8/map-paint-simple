@@ -232,6 +232,7 @@
 .upload-mark,
 .brush-mark {
 	display: grid;
+	flex: 0 0 28px;
 	width: 28px;
 	height: 28px;
 	place-items: center;
@@ -365,3 +366,38 @@
 	height: 15px;
 }
 
+
+.preset-card.is-texture-missing .preset-name {
+	color: #fb8585;
+}
+
+#textureLibrary {
+	display: grid;
+	gap: 4px;
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+
+#textureLibrary button {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-width: 0;
+	text-align: left;
+	cursor: grab;
+}
+
+#textureLibrary canvas {
+	flex: 0 0 28px;
+	width: 28px;
+	height: 28px;
+	border-radius: 4px;
+}
+
+#textureLibrary span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
