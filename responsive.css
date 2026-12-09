@@ -281,3 +281,26 @@
 		transition-duration: .01ms !important;
 	}
 }
+
+@media (max-width: 480px) {
+	.topbar {
+		display: flex;
+		justify-content: flex-end;
+	}
+
+	.brand {
+		display: none;
+	}
+
+	.topbar-actions {
+		gap: 4px;
+	}
+
+	.history-button {
+		padding: 5px;
+	}
+
+	.export-button {
+		padding: 0 6px;
+	}
+}

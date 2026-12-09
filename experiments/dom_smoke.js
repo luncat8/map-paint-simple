@@ -40,6 +40,7 @@ const dom = new JSDOM(html, {
 		window.HTMLCanvasElement.prototype.toBlob = function (callback) { callback(null); };
 		window.HTMLCanvasElement.prototype.toDataURL = function () { return 'data:image/png;base64,'; };
 		window.URL.createObjectURL = function () { return 'blob:stub'; };
+		window.TextEncoder = TextEncoder;
 		window.URL.revokeObjectURL = function () {};
 		const dialogPrototype = window.HTMLDialogElement && window.HTMLDialogElement.prototype;
 		if (dialogPrototype && !dialogPrototype.showModal) {
@@ -174,6 +175,23 @@ dom.window.addEventListener('load', function () {
 
 		click('exportButton');
 		check('export.mapResolution', document.getElementById('toast').textContent.indexOf('Exporting Heightmap view · 960 × 640 map px') === 0);
+
+		const layers = dom.window.eval('app.view.openRasterLayers()');
+		check('ora.layers', layers.length === 3 && layers[2].visible && !layers[0].visible && layers.every(layer => layer.canvas.width === 960 && layer.canvas.height === 640));
+		check('ora.viewRestored', document.getElementById('viewStatus').textContent === 'Heightmap view');
+		dom.window.eval('projectMarkDirty()');
+		dom.window.HTMLCanvasElement.prototype.toBlob = function (callback) { callback(new Blob(['png'])); };
+		let oraBlob;
+		dom.window.URL.createObjectURL = function (blob) { oraBlob = blob; return 'blob:ora'; };
+		click('exportOraButton');
+		await new Promise(resolve => setTimeout(resolve, 30));
+		check('ora.export', oraBlob && oraBlob.type === 'image/openraster' && document.getElementById('toast').textContent.startsWith('OpenRaster exported'));
+		check('ora.dirtyUnchanged', dom.window.eval('projectIsDirty()'));
+		dom.window.HTMLCanvasElement.prototype.toBlob = function (callback) { callback(null); };
+		click('exportOraButton');
+		await new Promise(resolve => setTimeout(resolve, 30));
+		check('ora.failure', document.getElementById('toast').textContent.startsWith('OpenRaster export failed'));
+
 
 		press(']');
 		check('brush.key', Number(document.getElementById('brushSize').value) === 72, 'size=' + document.getElementById('brushSize').value);

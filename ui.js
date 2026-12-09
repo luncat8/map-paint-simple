@@ -76,6 +76,7 @@ function uiInit(app) {
 	uiRefs.undo.addEventListener('click', function () { app.paint.undo(); });
 	uiRefs.redo.addEventListener('click', function () { app.paint.redo(); });
 	$('exportButton').addEventListener('click', handleExportClick);
+	$('exportOraButton').addEventListener('click', handleExportOra);
 	uiRefs.saveProject.addEventListener('click', handleSaveProject);
 	uiRefs.openProject.addEventListener('click', function () { uiRefs.projectFile.click(); });
 	uiRefs.projectFile.addEventListener('change', handleProjectFile);
@@ -284,6 +285,17 @@ function handleClearClick() {
 function handleExportClick() {
 	uiApp.view.exportPng('terrain-' + activeView + '.png');
 	showToast('Exporting ' + VIEW_LABELS[activeView] + ' · ' + uiApp.paint.width + ' × ' + uiApp.paint.height + ' map px');
+}
+
+async function handleExportOra() {
+	try {
+		const layers = uiApp.view.openRasterLayers();
+		const blob = await oraEncode(uiApp.paint.width, uiApp.paint.height, layers);
+		projectDownload(blob, 'terrain.ora');
+		showToast('OpenRaster exported · ' + (blob.size / 1048576).toFixed(1) + ' MB');
+	} catch (error) {
+		showToast('OpenRaster export failed · ' + error.message);
+	}
 }
 
 async function handleSaveProject() {

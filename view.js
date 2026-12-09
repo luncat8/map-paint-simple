@@ -213,6 +213,27 @@ function viewCreate(canvas, paint, biomes, frame) {
 			mode = next;
 			renderAll();
 		},
+		openRasterLayers: function () {
+			const previousMode = mode;
+			const modes = [VIEW_PREVIEW, VIEW_TEXTURE, VIEW_HEIGHT];
+			const names = ['Shaded preview', 'Texture', 'Heightmap'];
+			const layers = [];
+			try {
+				for (let index = 0; index < modes.length; index++) {
+					mode = modes[index];
+					renderRect(0, 0, width - 1, height - 1);
+					const snapshot = document.createElement('canvas');
+					snapshot.width = width;
+					snapshot.height = height;
+					snapshot.getContext('2d').drawImage(canvas, 0, 0);
+					layers.push({ name: names[index], canvas: snapshot, visible: mode === previousMode });
+				}
+			} finally {
+				mode = previousMode;
+				renderAll();
+			}
+			return layers;
+		},
 		exportPng: function (name) {
 			renderDirty();
 			canvas.toBlob(function (blob) {

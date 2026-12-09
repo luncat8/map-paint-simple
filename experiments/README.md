@@ -8,3 +8,4 @@ Node-only checks. Nothing here is loaded by the page.
 - `node experiments/proto_preview.js` — renders `prototype/c55h-cpu2.html` for a visual comparison. Same dependencies.
 
 Generated images stay out of git; `experiments/out/` is ignored.
+- `python3 experiments/ora_test.py` — validates the OpenRaster ZIP and XML using Python's standard library and Node.
