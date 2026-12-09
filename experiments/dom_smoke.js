@@ -70,6 +70,24 @@ dom.window.addEventListener('load', function () {
 		check('boot.swatches', document.querySelector('.preset-swatch').classList.contains('is-textured'));
 		check('boot.history', document.getElementById('undoButton').disabled === true);
 
+		const captures = [];
+		canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 960, height: 640 });
+		canvas.setPointerCapture = id => captures.push(id);
+		canvas.hasPointerCapture = () => true;
+		canvas.releasePointerCapture = () => {};
+		function pointer(type, id) {
+			const event = new dom.window.MouseEvent(type, { button: 0, clientX: 100, clientY: 100 });
+			Object.defineProperty(event, 'pointerId', { value: id });
+			canvas.dispatchEvent(event);
+		}
+		pointer('pointerdown', 7);
+		pointer('pointerdown', 8);
+		pointer('pointerup', 8);
+		check('stroke.secondPointerIgnored', captures.join(',') === '7' && document.getElementById('undoButton').disabled);
+		pointer('pointerup', 7);
+		check('stroke.ownerCommits', !document.getElementById('undoButton').disabled);
+		click('undoButton');
+
 		click('clearButton');
 		check('clear.undoEnabled', document.getElementById('undoButton').disabled === false);
 		check('clear.toast', document.getElementById('toast').textContent === 'Canvas cleared to flat water');

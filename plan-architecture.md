@@ -8,19 +8,19 @@ A dependency-free browser editor for painting a game map. Two independent fields
 
 Continue `main`. Treat every file under `prototype/` as evidence, never as a base to promote.
 
-`main` is the only variant that owns the product surface: separate texture/height paint targets, bounded undo/redo, seamless local texture imports, view modes, PNG export, and a responsive shell. Its weakness is the core field model: full-map redraw per stamp, a 3 × 3 blur that cannot produce wide biome transitions, and no topology (shape) operation at all.
+The root editor owns the product surface: independent texture and height targets, bounded undo/redo, seamless local texture imports, view modes, PNG export, and a responsive shell. The CPU renderer composites dirty rectangles; separate border and shape filters edit biome transitions and outlines.
 
-The prototypes are stronger on exactly those weak points:
+Prototype ideas worth retaining:
 
 | Variant | Strong idea to adopt | Why it cannot be the base |
 | --- | --- | --- |
-| `c55h-cpu2` | Wide separable blur of one-hot biome masks, two passes; **smooth borders** produces the best transition look of all variants. Separate **smooth shape** by majority filter keeps edges crisp. | One label per pixel (no soft weights), no height field, no history, no import, 443-line single file. |
+| `c55h-cpu2` | Wide separable blur of one-hot biome masks, two passes; **smooth borders** supports broad transitions. Separate **smooth shape** by majority filter keeps edges crisp. | One label per pixel (no soft weights), no height field, no history, no import, 443-line single file. |
 | `c55h` | Shader relief and per-material height, smooth brush falloff. | GPU-resident state is the only state; no export of weights, no undo, no CPU fallback. |
 | `q4-35` | Per-frame fragment shading with coast foam and animated water. | Same GPU-resident problem plus a full-screen aspect that ignores the map grid. |
 | `q4-35-cpu` | Partial composite over a dirty rectangle; four weights packed into one RGBA texture. | Six Float32 fields (2.4 MB per field at 960 × 640), 4th-power weighting crushes small weights, no height field, no history. |
 | `DS41f` | The module split: `biomes` / `paint` / `view` / `ui` / `input` / `main`. Dirty-rect texture upload. Biome thumbnails in the palette. | GPU-only composition, no height field, no history, 512 × 512 fixed. |
 
-`c55h-cpu2` looks best because biome transitions are built from blurred masks with a large radius instead of a 3 × 3 average. That algorithm is portable to a CPU weight field and becomes the `smoothBorders` operation below.
+`smoothBorders` uses the wide separable blur from `c55h-cpu2`. DS41f’s partial texture uploads inform a future GPU renderer, not the document model.
 
 ## Why the data stays on the CPU
 
@@ -28,7 +28,7 @@ The prototypes that look best keep the map in GPU textures. That makes every lat
 
 The opposite choice is correct for an editor:
 
-- **CPU owns the document.** Biome weights (`Uint8Array`, six per pixel, sum 255) and height (`Uint8Array`, one per pixel) are the whole saved state. Undo, export, import, and future serialization are array operations.
+- **CPU owns the document.** Biome weights (`Uint8Array`, six per pixel, sum 255) and height (`Uint8Array`, one per pixel) are the editable map fields. Local imported tiles are separate material assets.
 - **The renderer is a leaf.** It reads the fields, writes pixels, and owns no document state. A CPU renderer and a GPU renderer are interchangeable behind one interface.
 
 Byte weights are already GPU-shaped: materials 0–3 pack into one RGBA8 texture, 4–5 into a second. A GPU renderer later becomes an additive backend, not a rewrite.
@@ -97,7 +97,7 @@ The draft distinguishes three outcomes, and they are three different algorithms:
 
 ### Undo
 
-Snapshots hold one weight array and one height array. History is capped by count (8) and by total bytes (40 MB); the byte cap dominates on large maps. A stroke captures once at pointer-down and commits at pointer-up, so a 400-stamp drag is one undo step. Undo and redo restore whole arrays, mark the map dirty, and notify.
+Snapshots hold one weight array and one height array. History is capped by count (8) and by total bytes (40 MB); the byte cap dominates on large maps. Only one pointer owns a stroke; pointer-down with both targets disabled starts no stroke. A stroke captures once at pointer-down and commits at pointer-up, so a 400-stamp drag is one undo step. Undo and redo restore whole arrays, mark the map dirty, and notify.
 
 ## Rendering
 
@@ -109,6 +109,8 @@ Composite only the dirty rectangle, expanded by one pixel so relief can read nei
 - weighted sum the six RGB values;
 - in preview mode multiply by a relief shade derived from the height gradient;
 - put back only the dirty rectangle with `putImageData(image, 0, 0, x, y, w, h)`.
+
+Height view outputs raw elevation as grayscale; only preview applies relief. PNG export composites any pending dirty region before encoding the selected view at map resolution, without the cursor or frame.
 
 A stroke touches roughly the brush footprint, so its cost is independent of map size. Full-map redraw happens only on view change, refinement, reset, and undo, where a one-off 10–30 ms is invisible. This removes the need for GPU painting.
 
@@ -158,13 +160,12 @@ Shortcuts: `1`–`6` biome, `B`/`S`/`N` edge mode, `[`/`]` brush size, `M` smoot
 - `experiments/selftest.js` loads `noise`, `biomes`, `paint`, `mapgen`, `refine`, and `view` in one script scope with a stub canvas: tile seam, weight invariant, stamp, undo/redo, border smooth, shape smooth, landform water preservation, and dirty-rect render.
 - `experiments/dom_smoke.js` boots the real page under jsdom: canvas size and first render, clear, undo/redo, preset click and key, four refinements, view switch, export, and brush shortcuts.
 - Benchmarks log `full_ms`, `stroke_ms`, and `tile_ms` from the same harness; the CPU budget is full render ≤ 40 ms and stroke render ≤ 4 ms. Measured at 960 × 640: `tile_ms=169`, `mapgen_ms=102`, `full_ms=31`, `stroke_ms=0.93`, weights 3.52 MB. Full render runs only on discrete actions, so the stroke figure is the interactive budget.
-- Manual pass: paint each material with both targets, each edge mode, hardness extremes, all four refinements, undo/redo, import, all views, export, reset and clear at desktop and mobile widths.
+- Manual pass: paint each material with both targets, each edge mode, hardness extremes, all four refinements, undo/redo, import, all views, export immediately after painting (including raw height), reset and clear at desktop and mobile widths.
 
 ## Roadmap
 
-1. **Field core** — split the old terrain monolith, adopt the `c55h-cpu2` border algorithm, add shape smoothing, add dirty-rect compositing and hardness.
-2. **Document lifecycle** — save/load the map as JSON (weights, heights, imported tiles), new map dialog, map size presets.
-3. **Layer independence** — height-level painting (raise/lower), flatten, terrace, ridge noise; biome-only ops remain separate.
-4. **Zoom and pan** — view-transform in `view.js`, pointer mapping already isolated.
-5. **GPU backend** — only when the triggers above are met; display only, never document state.
-6. **Export** — height PNG, per-layer PNGs, and a compact game-ready weight dump.
+1. **Editing correctness** — enforce one active painting pointer; make immediate PNG export include pending edits and keep height output unlit. Protect both contracts with regression checks.
+2. **Layer independence** — add a height-only flatten brush with an explicit 0–255 level, independent of the selected biome. Keep the current material elevation as the default and test field isolation and undo before adding raise/lower, terrace, or ridge tools.
+3. **Zoom and pan** — keep the transform in the view and painting in map space; preserve map-resolution export.
+4. **Performance and game export** — measure small and maximum strokes, full redraws, refinement and export on desktop and mobile. Report median and tail latencies before considering larger maps or a GPU renderer. Add per-layer PNGs and a compact runtime weight export as needed; neither is a project format.
+5. **Deferred / low priority: project save/load** — revisit editable project files, imported tile persistence, and new-map size presets after core editing workflows are stable. Define the project format and import history policy then; neither is a prerequisite for editing or PNG export.

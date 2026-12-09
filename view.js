@@ -38,17 +38,11 @@ function viewCreate(canvas, paint, biomes) {
 			for (let x = left; x <= right; x++) {
 				const pixel = row + x;
 				const elevation = heights[pixel];
-				const leftHeight = heights[pixel - (x > 0 ? 1 : 0)];
-				const rightHeight = heights[pixel + (x < width - 1 ? 1 : 0)];
-				const upperHeight = heights[pixel - (y > 0 ? width : 0)];
-				const lowerHeight = heights[pixel + (y < height - 1 ? width : 0)];
-				const relief = (leftHeight - rightHeight + upperHeight - lowerHeight) * .028;
 				const output = pixel * 4;
 				if (mode === VIEW_HEIGHT) {
-					const value = clampByte(elevation + relief * 32);
-					pixels[output] = value;
-					pixels[output + 1] = value;
-					pixels[output + 2] = value;
+					pixels[output] = elevation;
+					pixels[output + 1] = elevation;
+					pixels[output + 2] = elevation;
 					pixels[output + 3] = 255;
 					continue;
 				}
@@ -58,6 +52,11 @@ function viewCreate(canvas, paint, biomes) {
 				let green = tileWater[textureOffset + 1] * weights[materialOffset] + tileSand[textureOffset + 1] * weights[materialOffset + 1] + tileSnow[textureOffset + 1] * weights[materialOffset + 2] + tileForest[textureOffset + 1] * weights[materialOffset + 3] + tileMeadow[textureOffset + 1] * weights[materialOffset + 4] + tileMountains[textureOffset + 1] * weights[materialOffset + 5];
 				let blue = tileWater[textureOffset + 2] * weights[materialOffset] + tileSand[textureOffset + 2] * weights[materialOffset + 1] + tileSnow[textureOffset + 2] * weights[materialOffset + 2] + tileForest[textureOffset + 2] * weights[materialOffset + 3] + tileMeadow[textureOffset + 2] * weights[materialOffset + 4] + tileMountains[textureOffset + 2] * weights[materialOffset + 5];
 				if (mode === VIEW_PREVIEW) {
+					const leftHeight = heights[pixel - (x > 0 ? 1 : 0)];
+					const rightHeight = heights[pixel + (x < width - 1 ? 1 : 0)];
+					const upperHeight = heights[pixel - (y > 0 ? width : 0)];
+					const lowerHeight = heights[pixel + (y < height - 1 ? width : 0)];
+					const relief = (leftHeight - rightHeight + upperHeight - lowerHeight) * .028;
 					const shade = Math.max(.58, Math.min(1.3, .86 + (elevation - 92) * .0007 + relief));
 					red *= shade;
 					green *= shade;
@@ -72,10 +71,14 @@ function viewCreate(canvas, paint, biomes) {
 		context.putImageData(image, 0, 0, left, top, right - left + 1, bottom - top + 1);
 	}
 
-	function flush() {
-		renderQueued = false;
+	function renderDirty() {
 		const rect = paint.takeDirty();
 		if (rect) renderRect(rect.x0, rect.y0, rect.x1, rect.y1);
+	}
+
+	function flush() {
+		renderQueued = false;
+		renderDirty();
 	}
 
 	function requestRender() {
@@ -101,6 +104,7 @@ function viewCreate(canvas, paint, biomes) {
 			renderAll();
 		},
 		exportPng: function (name) {
+			renderDirty();
 			canvas.toBlob(function (blob) {
 				if (!blob) return;
 				const url = URL.createObjectURL(blob);

@@ -209,16 +209,21 @@ const strokeRect = viewCanvas.context.lastRect;
 check('view.dirtyRect', strokeRect.w <= paint.brush.size + 4 && strokeRect.h <= paint.brush.size + 4, 'w=' + strokeRect.w + ' h=' + strokeRect.h);
 
 view.setMode('height');
-const heightImage = viewCanvas.context.lastImage;
-let grayscale = true;
-for (let pixel = 0; pixel < paint.count; pixel++) {
-	const offset = pixel * 4;
-	if (heightImage.data[offset] !== heightImage.data[offset + 1] || heightImage.data[offset + 1] !== heightImage.data[offset + 2]) {
-		grayscale = false;
-		break;
-	}
-}
-check('view.heightMode', grayscale);
+paint.setFieldListener(view.requestRender);
+paint.setMode('hard');
+paint.stamp(70, 50);
+let exportedRawHeight = false;
+viewCanvas.toBlob = function (callback, type) {
+	const image = viewCanvas.context.lastImage;
+	exportedRawHeight = type === 'image/png' && paint.heights.every(function (height, pixel) {
+		const offset = pixel * 4;
+		return image.data[offset] === height && image.data[offset + 1] === height && image.data[offset + 2] === height;
+	});
+};
+const exportPixel = 50 * paint.width + 70;
+check('view.pendingHeight', image.data[exportPixel * 4] !== paint.heights[exportPixel]);
+view.exportPng('height.png');
+check('view.exportRawHeight', exportedRawHeight);
 
 let start = Date.now();
 const wideBiomes = api.biomesCreate(256);

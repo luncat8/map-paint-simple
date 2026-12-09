@@ -34,7 +34,7 @@ function inputAttach(app) {
 	}
 
 	function handlePointerDown(event) {
-		if (event.button !== 0) return;
+		if (drawing || event.button !== 0 || (!app.paint.brush.texture && !app.paint.brush.height)) return;
 		event.preventDefault();
 		canvas.setPointerCapture(event.pointerId);
 		activePointer = event.pointerId;

@@ -13,3 +13,12 @@ validation: experiments/render_preview.js errors=0; inspected composite, texture
 decisions: continue main; prototypes stay evidence. Adopt the c55h-cpu2 border model (blurred one-hot masks, radius 14, two passes) because wide transitions are what that prototype won on. CPU fields stay authoritative and GPU stays a deferred render-only backend: stroke render is about 1 ms and a full redraw is a discrete-action cost.
 pitfalls: border smoothing rebuilds from dominant ids and flattens preset gradients; shape smoothing removes soft borders by design. vm-context benchmarks distort CPU timings roughly 50x, see findings.
 next: manual browser pass at desktop and mobile widths, then JSON save/load and height raise/lower tools.
+
+### Editing correctness
+- view.js — raw elevation in Height view; composite pending edits before PNG encoding.
+- input.js — keep stroke ownership with the first pointer and skip strokes with no targets.
+- experiments/selftest.js, experiments/dom_smoke.js — cover immediate raw-height export and competing pointers.
+- plan-architecture.md — prioritize editing and defer editable project files.
+- Validation: syntax checks, core self-test and jsdom smoke passed; each suite reported failures=0.
+- Decision: port the behavioral fixes from 7d11c501 into the split modules, not the old terrain monolith. Export leaves any scheduled frame in place to handle subsequent edits.
+- Next: add a biome-independent flatten brush and validate on desktop and touch devices.
