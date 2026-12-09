@@ -7,12 +7,15 @@ const VIEW_ZOOM_MIN = .5;
 const VIEW_ZOOM_MAX = 4;
 
 function viewCreate(canvas, paint, biomes, frame) {
+	frame = frame || canvas;
 	const context = canvas.getContext('2d', { alpha: false });
 	const width = paint.width;
 	const height = paint.height;
 	const materialCount = paint.materialCount;
 	const image = context.createImageData(width, height);
 	const pixels = image.data;
+	const tileLayer = document.createElement('canvas');
+	const tileContext = tileLayer.getContext('2d');
 	const tiles = biomes.tiles;
 	const tileSize = biomes.getSize();
 	const tileMask = tileSize - 1;
@@ -23,6 +26,25 @@ function viewCreate(canvas, paint, biomes, frame) {
 	let offsetX = 0;
 	let offsetY = 0;
 	let zoomListener = null;
+
+	tileLayer.className = 'map-tiling-layer';
+	tileLayer.style.position = 'absolute';
+	tileLayer.style.inset = '0';
+	tileLayer.style.width = '100%';
+	tileLayer.style.height = '100%';
+	tileLayer.style.pointerEvents = 'none';
+	tileLayer.style.zIndex = '0';
+	if (tileLayer.setAttribute) tileLayer.setAttribute('aria-hidden', 'true');
+	if (frame.insertBefore) frame.insertBefore(tileLayer, canvas);
+	canvas.style.position = 'relative';
+	canvas.style.zIndex = '1';
+	function frameWidth() {
+		return frame.clientWidth || frame.width || width;
+	}
+
+	function frameHeight() {
+		return frame.clientHeight || frame.height || height;
+	}
 
 	function renderRect(x0, y0, x1, y1) {
 		const left = Math.max(0, x0 - 1);
@@ -78,27 +100,49 @@ function viewCreate(canvas, paint, biomes, frame) {
 		context.putImageData(image, 0, 0, left, top, right - left + 1, bottom - top + 1);
 	}
 
+	function drawTiles() {
+		if (!tileContext || !tileContext.clearRect || !tileContext.drawImage) return;
+		const viewWidth = frameWidth();
+		const viewHeight = frameHeight();
+		const tileWidth = viewWidth * zoom;
+		const tileHeight = viewHeight * zoom;
+		if (tileLayer.width !== viewWidth) tileLayer.width = viewWidth;
+		if (tileLayer.height !== viewHeight) tileLayer.height = viewHeight;
+		tileContext.clearRect(0, 0, tileLayer.width, tileLayer.height);
+		if (!paint.wrapsXY() || tileWidth <= 0 || tileHeight <= 0) return;
+		const firstX = offsetX + Math.floor(-offsetX / tileWidth) * tileWidth;
+		const firstY = offsetY + Math.floor(-offsetY / tileHeight) * tileHeight;
+		for (let y = firstY; y < viewHeight; y += tileHeight) {
+			for (let x = firstX; x < viewWidth; x += tileWidth) {
+				tileContext.drawImage(canvas, x, y, tileWidth, tileHeight);
+			}
+		}
+	}
+
 	function applyTransform() {
 		canvas.style.transform = 'translate(' + offsetX + 'px, ' + offsetY + 'px) scale(' + zoom + ')';
+		drawTiles();
 		if (zoomListener) zoomListener(Math.round(zoom * 100));
 	}
+
+	if (typeof window !== 'undefined') window.addEventListener('resize', drawTiles);
 
 	function setZoomAt(nextZoom, clientX, clientY) {
 		const next = Math.max(VIEW_ZOOM_MIN, Math.min(VIEW_ZOOM_MAX, nextZoom));
 		if (next === zoom) return;
 		const bounds = canvas.getBoundingClientRect();
-		if (bounds.width <= 0 || bounds.height <= 0 || frame.clientWidth <= 0 || frame.clientHeight <= 0) {
+		if (bounds.width <= 0 || bounds.height <= 0 || frameWidth() <= 0 || frameHeight() <= 0) {
 			zoom = next;
 			applyTransform();
 			return;
 		}
 		const frameBounds = frame.getBoundingClientRect();
-		const localX = clientX - frameBounds.left - frame.clientLeft;
-		const localY = clientY - frameBounds.top - frame.clientTop;
+		const localX = clientX - frameBounds.left - (frame.clientLeft || 0);
+		const localY = clientY - frameBounds.top - (frame.clientTop || 0);
 		const mapX = (clientX - bounds.left) / bounds.width;
 		const mapY = (clientY - bounds.top) / bounds.height;
-		const baseWidth = frame.clientWidth;
-		const baseHeight = frame.clientHeight;
+		const baseWidth = frameWidth();
+		const baseHeight = frameHeight();
 		zoom = next;
 		offsetX = localX - mapX * baseWidth * zoom;
 		offsetY = localY - mapY * baseHeight * zoom;
@@ -107,7 +151,10 @@ function viewCreate(canvas, paint, biomes, frame) {
 
 	function renderDirty() {
 		const rect = paint.takeDirty();
-		if (rect) renderRect(rect.x0, rect.y0, rect.x1, rect.y1);
+		if (!rect) return;
+		if (paint.wrapsXY() && (rect.x0 === 0 || rect.y0 === 0 || rect.x1 === width - 1 || rect.y1 === height - 1)) renderRect(0, 0, width - 1, height - 1);
+		else renderRect(rect.x0, rect.y0, rect.x1, rect.y1);
+		drawTiles();
 	}
 
 	function flush() {
@@ -124,6 +171,7 @@ function viewCreate(canvas, paint, biomes, frame) {
 	function renderAll() {
 		paint.takeDirty();
 		renderRect(0, 0, width - 1, height - 1);
+		drawTiles();
 	}
 
 	return {
@@ -134,6 +182,9 @@ function viewCreate(canvas, paint, biomes, frame) {
 		setZoomListener: function (listener) {
 			zoomListener = listener;
 			if (zoomListener) zoomListener(Math.round(zoom * 100));
+		},
+		setWrapXY: function () {
+			renderAll();
 		},
 		zoomIn: function (clientX, clientY) {
 			const bounds = frame.getBoundingClientRect();
@@ -176,15 +227,18 @@ function viewCreate(canvas, paint, biomes, frame) {
 				setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
 			}, 'image/png');
 		},
-		toMapPoint: function (clientX, clientY) {
-			const bounds = canvas.getBoundingClientRect();
-			if (bounds.width <= 0 || bounds.height <= 0) return null;
-			const x = (clientX - bounds.left) / bounds.width * width;
-			const y = (clientY - bounds.top) / bounds.height * height;
+		toMapPoint: function (clientX, clientY, rejectOutside) {
+			const bounds = frame.getBoundingClientRect();
+			const viewWidth = frameWidth();
+			const viewHeight = frameHeight();
+			if (viewWidth <= 0 || viewHeight <= 0) return null;
+			const x = (clientX - bounds.left - (frame.clientLeft || 0) - offsetX) / (viewWidth * zoom) * width;
+			const y = (clientY - bounds.top - (frame.clientTop || 0) - offsetY) / (viewHeight * zoom) * height;
 			if (paint.wrapsXY()) {
 				point.x = ((x % width) + width) % width;
 				point.y = ((y % height) + height) % height;
 			} else {
+				if (rejectOutside && (x < 0 || x >= width || y < 0 || y >= height)) return null;
 				point.x = x < 0 ? 0 : x > width - 1 ? width - 1 : x;
 				point.y = y < 0 ? 0 : y > height - 1 ? height - 1 : y;
 			}

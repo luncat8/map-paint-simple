@@ -87,11 +87,14 @@ The brush cursor is a DOM ring scaled to the map footprint, not drawn into the m
 
 ### Biome field operations
 
-The draft distinguishes three outcomes, and they are three different algorithms:
+Biome and height refinement operates on the current fields, never on individual strokes:
 
 1. **Smooth biome borders** — colour transition. Derive dominant ids, build one-hot masks, run two passes of separable box blur with radius 14, normalize the six blurred planes back to byte weights. This is the `c55h-cpu2` look: wide, soft, painterly transitions. It rewrites the whole biome field but not the height field.
-2. **Smooth shape** — topology only, crisp edges. Derive ids, run two 3 × 3 majority passes, write one-hot weights. It rounds jaggies without introducing a single blended pixel. Applying it after border smoothing intentionally removes the soft gradient, because the operation is defined as "rebuild the mosaic with crisp edges".
-3. **Smooth landform / Smooth heightmap** — relief only. Two 3 × 3 average passes over height. Landform skips every pixel that has any water weight and skips water neighbours; heightmap filters the whole field.
+2. **Smooth shape** — derive dominant ids and select the largest radius-4 box-filtered one-hot mask at each pixel; ties favor the original id. Write one-hot weights for crisp edges. Applying it after border smoothing intentionally removes the gradient.
+3. **Smooth shape · soft** — apply a radius-4 box filter to each existing weight field and normalize. Existing blends remain, although the filter adds some softness; unlike the crisp action it also softens hard edges.
+4. **Smooth landform / Smooth heightmap** — relief only. Two 3 × 3 average passes over height. Landform skips every pixel that has any water weight and skips water neighbours; heightmap filters the whole field.
+
+With Wrap XY enabled, all refinement neighborhoods wrap across both axes. Otherwise biome blur clamps to the edges and height averaging uses the available neighbors. All filters are undoable and biome filters leave heights unchanged.
 
 `clear` writes water-only weights and the water elevation. `reset` regenerates the procedural island through a generator callback registered by the composer, so the field module does not depend on the generator.
 
@@ -134,7 +137,7 @@ Controls are grouped by the field they edit:
 - **Materials** — six biome cards, texture import, clear, reset.
 - **Brush** — texture and height targets, size, hardness, flow, and an optional fixed 0–255 elevation target. Material elevation remains the default; disable texture to flatten height alone.
 - **Edge behaviour** — blend, spread, no blend, with one-line explanations.
-- **Refine** — smooth biome borders, smooth shape, smooth landform, smooth heightmap.
+- **Refine** — smooth biome borders, crisp and soft smooth shape, smooth landform, smooth heightmap.
 - **Canvas** — preview, texture, height views; undo, redo, export.
 
 Shortcuts: `1`–`6` biome, `B`/`S`/`N` edge mode, `[`/`]` brush size, `M` smooth borders, `H` smooth shape, `Ctrl/⌘ Z`, `Ctrl/⌘ Shift Z`, `Ctrl/⌘ Y`.
@@ -158,9 +161,9 @@ Shortcuts: `1`–`6` biome, `B`/`S`/`N` edge mode, `[`/`]` brush size, `M` smoot
 
 - `node --check` on every touched script.
 - `experiments/selftest.js` loads `noise`, `biomes`, `paint`, `mapgen`, `refine`, and `view` in one script scope with a stub canvas: tile seam, weight invariant, material and fixed-height brush isolation, target clamping, undo/redo, border smooth, shape smooth, landform water preservation, and dirty-rect render.
-- `experiments/dom_smoke.js` boots the real page under jsdom: canvas size and first render, clear, undo/redo, preset click and key, four refinements, view switch, export, and brush shortcuts.
+- `experiments/dom_smoke.js` boots the real page under jsdom: canvas size and first render, clear, undo/redo, preset click and key, five refinements, view switch, export, and brush shortcuts.
 - Benchmarks log `full_ms`, `stroke_ms`, and `tile_ms` from the same harness; the CPU budget is full render ≤ 40 ms and stroke render ≤ 4 ms. Measured at 960 × 640: `tile_ms=169`, `mapgen_ms=102`, `full_ms=31`, `stroke_ms=0.93`, weights 3.52 MB. Full render runs only on discrete actions, so the stroke figure is the interactive budget.
-- Manual pass: paint each material with both targets, each edge mode, hardness extremes, fixed-height-only painting at low/high levels, all four refinements, undo/redo, import, all views, export immediately after painting (including raw height), reset and clear at desktop and mobile widths.
+- Manual pass: paint each material with both targets, each edge mode, hardness extremes, fixed-height-only painting at low/high levels, all five refinements, including borders followed by both shape actions, undo/redo, import, all views, export immediately after painting (including raw height), reset and clear at desktop and mobile widths. Pan and zoom with Wrap XY on and off; paint and refine across each seam and verify the repeated view and exported single tile.
 
 ## Roadmap
 

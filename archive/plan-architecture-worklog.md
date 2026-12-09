@@ -32,3 +32,13 @@ next: manual browser pass at desktop and mobile widths, then JSON save/load and 
 - decision: transform only the displayed canvas; its 960 × 640 backing store remains the authoritative export and painting coordinate space.
 - pitfall: wrapped boundary edits redraw the full map because the dirty rectangle crosses both map edges.
 - next: manually verify zoom anchoring and wrapped strokes at desktop and touch widths.
+
+### Shape refinement and periodic view
+- refine.js — prototype-scale one-hot shape filter, separate soft weight filter, and periodic filter neighborhoods.
+- view.js, input.js, ui.js, canvas.css, index.html — port 0d60b50 repeat view and frame input; keep crisp action and add soft action.
+- experiments/selftest.js, experiments/dom_smoke.js, experiments/render_preview.js — outline geometry, blends, undo, periodic translation, repeated-tile input, and snapshots.
+- plan-architecture.md — field filter and manual pass design.
+- validation: core selftest, jsdom smoke, and rendered snapshots passed; errors=0.
+- decision: retain field-only architecture; no strokes are stored. Soft filtering retains blends but increases their width; crisp filtering deliberately removes them.
+- pitfall: repeated view makes the whole frame interactive; reject initial non-wrapped strokes outside the map and update relief on wrap toggles and edge edits.
+- next: manually assess shape strength and repeated-tile painting on desktop and touch devices.

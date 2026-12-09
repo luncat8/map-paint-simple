@@ -121,7 +121,7 @@
 						<button class="view-button" data-view="texture" type="button" aria-pressed="false">Texture</button>
 						<button class="view-button" data-view="height" type="button" aria-pressed="false">Height</button>
 					</div>
-					<label class="wrap-toggle" for="wrapXY" title="Brush strokes continue seamlessly across left/right and top/bottom map edges"><input id="wrapXY" type="checkbox"><span>Wrap XY</span></label>
+					<label class="wrap-toggle" for="wrapXY" title="Repeat the map in the view and paint seamlessly across all four edges"><input id="wrapXY" type="checkbox"><span>Wrap XY</span></label>
 				</div>
 			</div>
 			<div class="canvas-stage">
@@ -219,6 +219,11 @@
 				<button id="smoothShape" class="refine-button" type="button" title="Smooth shape (H)">
 					<span class="refine-icon shape-refine" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3.5 12.4c1.7-4.4 3.8-6.6 6.5-6.6s4.8 2.2 6.5 6.6M5.4 15.2h9.2"/></svg></span>
 					<span class="refine-copy"><strong>Smooth shape</strong><small>Round outlines · crisp edges</small></span>
+					<span class="refine-arrow" aria-hidden="true">↗</span>
+				</button>
+				<button id="smoothShapeSoft" class="refine-button" type="button" title="Smooth shape while retaining blends; adds slight softness">
+					<span class="refine-icon shape-refine" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3.5 12.4c1.7-4.4 3.8-6.6 6.5-6.6s4.8 2.2 6.5 6.6M5.4 15.2h9.2"/></svg></span>
+					<span class="refine-copy"><strong>Smooth shape · soft</strong><small>Round outlines · retain blends</small></span>
 					<span class="refine-arrow" aria-hidden="true">↗</span>
 				</button>
 				<button id="smoothLand" class="refine-button" type="button" title="Smooth landform">

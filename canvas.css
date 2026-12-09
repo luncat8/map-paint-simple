@@ -137,6 +137,8 @@
 
 .canvas-frame {
 	position: relative;
+	touch-action: none;
+	cursor: none;
 	width: min(100%, 1060px, calc((100vh - 210px) * 1.5));
 	max-height: 100%;
 	aspect-ratio: 3 / 2;

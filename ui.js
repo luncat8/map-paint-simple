@@ -60,12 +60,16 @@ function uiInit(app) {
 	$('zoomIn').addEventListener('click', function () { app.view.zoomIn(); });
 	$('zoomOut').addEventListener('click', function () { app.view.zoomOut(); });
 	$('zoomReset').addEventListener('click', app.view.resetView);
-	uiRefs.wrapXY.addEventListener('change', function () { app.paint.setWrapXY(uiRefs.wrapXY.checked); });
+	uiRefs.wrapXY.addEventListener('change', function () {
+		app.paint.setWrapXY(uiRefs.wrapXY.checked);
+		app.view.setWrapXY();
+	});
 	app.view.setZoomListener(function (percent) { uiRefs.zoomPercent.textContent = percent + '%'; });
 	$('resetButton').addEventListener('click', handleResetClick);
 	$('clearButton').addEventListener('click', handleClearClick);
 	$('smoothBiomes').addEventListener('click', handleSmoothBorders);
 	$('smoothShape').addEventListener('click', handleSmoothShape);
+	$('smoothShapeSoft').addEventListener('click', handleSmoothShapeSoft);
 	$('smoothLand').addEventListener('click', handleSmoothLand);
 	$('smoothHeight').addEventListener('click', handleSmoothHeight);
 	uiRefs.textureFile.addEventListener('change', handleTextureFile);
@@ -232,6 +236,11 @@ function handleSmoothBorders() {
 function handleSmoothShape() {
 	uiApp.refine.smoothShape();
 	showToast('Biome outlines rounded · edges kept crisp');
+}
+
+function handleSmoothShapeSoft() {
+	uiApp.refine.smoothShapeSoft();
+	showToast('Biome outlines softened · blends retained');
 }
 
 function handleSmoothLand() {

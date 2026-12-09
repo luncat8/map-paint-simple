@@ -50,9 +50,9 @@ const dom = new JSDOM(html, {
 		window.HTMLCanvasElement.prototype.getBoundingClientRect = function () {
 			return { left: 0, top: 0, right: this.width, bottom: this.height, width: this.width, height: this.height };
 		};
-		window.HTMLCanvasElement.prototype.setPointerCapture = function () {};
-		window.HTMLCanvasElement.prototype.releasePointerCapture = function () {};
-		window.HTMLCanvasElement.prototype.hasPointerCapture = function () { return false; };
+		window.HTMLElement.prototype.setPointerCapture = function () {};
+		window.HTMLElement.prototype.releasePointerCapture = function () {};
+		window.HTMLElement.prototype.hasPointerCapture = function () { return false; };
 	}
 });
 
@@ -107,6 +107,10 @@ dom.window.addEventListener('load', async function () {
 	click('#smoothBiomes');
 	await wait(120);
 	save('borders.png');
+	click('#smoothShapeSoft');
+	await wait(120);
+	save('shape-soft.png');
+	click('#undoButton');
 	click('#smoothShape');
 	await wait(120);
 	save('shape.png');

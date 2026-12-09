@@ -78,25 +78,26 @@ dom.window.addEventListener('load', function () {
 		wrap.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 		check('paint.wrapToggle', dom.window.eval('app.paint.wrapsXY()'));
 
+		const frame = document.getElementById('canvasFrame');
 		const captures = [];
 		canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 960, height: 640 });
-		canvas.setPointerCapture = id => captures.push(id);
-		canvas.hasPointerCapture = () => true;
-		canvas.releasePointerCapture = () => {};
-		const panStart = new dom.window.MouseEvent('pointerdown', { button: 1, clientX: 20, clientY: 30 });
+		frame.setPointerCapture = id => captures.push(id);
+		frame.hasPointerCapture = () => true;
+		frame.releasePointerCapture = () => {};
+		const panStart = new dom.window.MouseEvent('pointerdown', { button: 1, clientX: 20, clientY: 30, bubbles: true });
 		Object.defineProperty(panStart, 'pointerId', { value: 12 });
 		canvas.dispatchEvent(panStart);
-		const panMove = new dom.window.MouseEvent('pointermove', { button: 1, clientX: 36, clientY: 42 });
+		const panMove = new dom.window.MouseEvent('pointermove', { button: 1, clientX: 36, clientY: 42, bubbles: true });
 		Object.defineProperty(panMove, 'pointerId', { value: 12 });
 		canvas.dispatchEvent(panMove);
-		const panEnd = new dom.window.MouseEvent('pointerup', { button: 1, clientX: 36, clientY: 42 });
+		const panEnd = new dom.window.MouseEvent('pointerup', { button: 1, clientX: 36, clientY: 42, bubbles: true });
 		Object.defineProperty(panEnd, 'pointerId', { value: 12 });
 		canvas.dispatchEvent(panEnd);
 		check('view.panGesture', canvas.style.transform.indexOf('translate(16px, 12px)') === 0);
 		click('zoomReset');
 		captures.length = 0;
 		function pointer(type, id) {
-			const event = new dom.window.MouseEvent(type, { button: 0, clientX: 100, clientY: 100 });
+			const event = new dom.window.MouseEvent(type, { button: 0, clientX: 100, clientY: 100, bubbles: true });
 			Object.defineProperty(event, 'pointerId', { value: id });
 			canvas.dispatchEvent(event);
 		}
@@ -107,6 +108,28 @@ dom.window.addEventListener('load', function () {
 		pointer('pointerup', 7);
 		check('stroke.ownerCommits', !document.getElementById('undoButton').disabled);
 		click('undoButton');
+
+		frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 960, height: 640 });
+		Object.defineProperty(frame, 'clientWidth', { value: 960 });
+		Object.defineProperty(frame, 'clientHeight', { value: 640 });
+		dom.window.eval("app.view.panBy(-800, 0); app.paint.setMode('none'); app.paint.setTarget('height', false); app.paint.setBiome(app.paint.weights[(100 * 960 + 40) * 6 + 4] === 255 ? 2 : 4)");
+		function framePointer(type, x, y) {
+			const event = new dom.window.MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+			Object.defineProperty(event, 'pointerId', { value: 19 });
+			frame.dispatchEvent(event);
+		}
+		framePointer('pointerdown', 200, 100);
+		framePointer('pointerup', 200, 100);
+		check('paint.repeatedTile', dom.window.eval('app.paint.weights[(100 * 960 + 40) * 6 + app.paint.brush.biome] === 255'));
+		click('undoButton');
+		wrap.checked = false;
+		wrap.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+		captures.length = 0;
+		framePointer('pointerdown', 900, 100);
+		framePointer('pointerup', 900, 100);
+		check('paint.outsideMapIgnored', captures.length === 0 && document.getElementById('undoButton').disabled);
+		click('zoomReset');
+		dom.window.eval("app.paint.setMode('blend'); app.paint.setTarget('height', true)");
 
 		click('clearButton');
 		check('clear.undoEnabled', document.getElementById('undoButton').disabled === false);
@@ -127,6 +150,8 @@ dom.window.addEventListener('load', function () {
 		check('refine.borders', document.getElementById('toast').textContent === 'Biome borders softened');
 		click('smoothShape');
 		check('refine.shape', document.getElementById('toast').textContent.indexOf('Biome outlines rounded') === 0);
+		click('smoothShapeSoft');
+		check('refine.shapeSoft', document.getElementById('toast').textContent === 'Biome outlines softened · blends retained');
 		click('smoothLand');
 		check('refine.land', document.getElementById('toast').textContent.indexOf('Landform smoothed') === 0);
 		click('smoothHeight');

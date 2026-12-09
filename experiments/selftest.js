@@ -22,7 +22,9 @@ function makeCanvas(width, height) {
 		getImageData: function (x, y, w, h) {
 			return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
 		},
-		drawImage: function () {}
+		drawCalls: 0,
+		clearRect: function () {},
+		drawImage: function () { context.drawCalls++; }
 	};
 	return {
 		width: width || 1,
@@ -227,6 +229,85 @@ for (let pixel = 0; pixel < paint.count; pixel++) {
 }
 check('refine.shapeHard', hardPixels === paint.count, 'hard=' + hardPixels + '/' + paint.count);
 
+// Test real outlines and blends, not only whether a filter writes valid bytes.
+(function shapeChecks() {
+	const size = 64;
+	const p = api.paintCreate(size, size, biomes);
+	for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+		const offset = (y * size + x) * 6;
+		const land = (x >= 16 && x < 48 && y >= 16 && y < 48) || (x >= 48 && x < 50 && y >= 29 && y < 35);
+		p.weights[offset + (land ? 4 : 0)] = 255;
+		p.heights[y * size + x] = (x * 3 + y) % 256;
+	}
+	const original = p.weights.slice();
+	const elevations = p.heights.slice();
+	const f = api.refineCreate(p);
+	f.smoothShape();
+	const hard = p.weights.slice();
+	check('refine.shapeRoundsCorner', hard[(16 * size + 16) * 6] === 255);
+	check('refine.shapeRemovesBump', hard[(31 * size + 49) * 6] === 255);
+	check('refine.shapeKeepsInterior', hard[(30 * size + 30) * 6 + 4] === 255);
+	check('refine.shapeHeightUnchanged', p.heights.every((v, i) => v === elevations[i]));
+	p.undo();
+	check('refine.shapeUndo', p.weights.every((v, i) => v === original[i]));
+	p.redo();
+	check('refine.shapeRedo', p.weights.every((v, i) => v === hard[i]));
+	p.undo();
+	f.smoothShapeSoft();
+	check('refine.softRoundsCorner', p.weights[(16 * size + 16) * 6] > 128);
+	check('refine.softRemovesBump', p.weights[(31 * size + 49) * 6] > 128);
+	p.undo();
+	f.smoothBorders(5);
+	const softBefore = p.weights.slice();
+	f.smoothShapeSoft();
+	let bad = 0;
+	for (let i = 0; i < p.count; i++) if (sumWeights(p.weights, i) !== 255) bad++;
+	check('refine.softKeepsBlends', blendedPixels(p.weights) > 0 && bad === 0);
+	check('refine.softChangesShape', p.weights.some((v, i) => v !== softBefore[i]));
+	check('refine.softHeightUnchanged', p.heights.every((v, i) => v === elevations[i]));
+	p.undo();
+	check('refine.softUndo', p.weights.every((v, i) => v === softBefore[i]));
+	f.smoothShape();
+	check('refine.crispAfterBorders', blendedPixels(p.weights) === 0 && p.weights.some((v, i) => v !== original[i]));
+	check('refine.crispAfterBordersRoundsCorner', p.weights[(16 * size + 16) * 6] === 255);
+})();
+
+// A periodic filter must give the same result after translating a feature over either seam.
+(function wrapFilterChecks() {
+	const size = 24;
+	function setup(dx, dy) {
+		const p = api.paintCreate(size, size, biomes);
+		for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+			const sx = (x - dx + size) % size;
+			const sy = (y - dy + size) % size;
+			const pixel = y * size + x;
+			const land = sx < 8 && sy < 9;
+			p.weights[pixel * 6 + (land ? 4 : 0)] = 255;
+			p.heights[pixel] = land ? 160 : 0;
+		}
+		p.setWrapXY(true);
+		return p;
+	}
+	const edge = setup(0, 0);
+	edge.setWrapXY(false);
+	api.refineCreate(edge).smoothShapeSoft(2);
+	check('refine.noWrapAtEdges', edge.weights[(4 * size + size - 1) * 6 + 4] === 0);
+	for (const operation of ['smoothShape', 'smoothShapeSoft', 'smoothBorders', 'smoothHeight', 'smoothLand']) {
+		const a = setup(0, 0);
+		const b = setup(11, 12);
+		api.refineCreate(a)[operation]();
+		api.refineCreate(b)[operation]();
+		let mismatch = 0;
+		for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+			const i = y * size + x;
+			const j = ((y + 12) % size) * size + (x + 11) % size;
+			if (a.heights[i] !== b.heights[j]) mismatch++;
+			for (let m = 0; m < 6; m++) if (a.weights[i * 6 + m] !== b.weights[j * 6 + m]) mismatch++;
+		}
+		check('refine.wrap.' + operation, mismatch === 0, 'mismatch=' + mismatch);
+	}
+})();
+
 const waterHeights = paint.heights.slice();
 refine.smoothLand();
 let waterChanged = 0;
@@ -241,6 +322,7 @@ const viewFrame = {
 	clientHeight: 120,
 	clientLeft: 0,
 	clientTop: 0,
+	insertBefore: function (layer) { this.layer = layer; },
 	getBoundingClientRect: function () { return { left: 0, top: 0, width: 160, height: 120 }; }
 };
 const view = api.viewCreate(viewCanvas, paint, biomes, viewFrame);
@@ -248,8 +330,12 @@ view.zoomIn(80, 60);
 check('view.zoomTransform', view.zoomPercent() === 120 && viewCanvas.style.transform.indexOf('scale(1.2)') !== -1);
 view.resetView();
 paint.setWrapXY(true);
+view.setWrapXY();
 const wrappedPoint = view.toMapPoint(-10, 130);
 check('view.mapSpaceWrap', wrappedPoint.x === 150 && wrappedPoint.y === 10);
+view.panBy(-80, -30);
+check('view.wrapTileCopies', viewFrame.layer.context.drawCalls >= 4);
+view.resetView();
 paint.setWrapXY(false);
 view.renderAll();
 const image = viewCanvas.context.lastImage;

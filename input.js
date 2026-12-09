@@ -24,9 +24,8 @@ function inputAttach(app) {
 	}
 
 	function positionCursor(event) {
-		const canvasBounds = canvas.getBoundingClientRect();
+		const diameter = app.paint.footprint() * frame.clientWidth / app.paint.width * app.view.zoomPercent() / 100;
 		const frameBounds = frame.getBoundingClientRect();
-		const diameter = app.paint.footprint() * canvasBounds.width / app.paint.width;
 		cursor.style.width = diameter + 'px';
 		cursor.style.height = diameter + 'px';
 		cursor.style.left = event.clientX - frameBounds.left - frame.clientLeft + 'px';
@@ -39,7 +38,7 @@ function inputAttach(app) {
 	}
 
 	function capture(event) {
-		canvas.setPointerCapture(event.pointerId);
+		frame.setPointerCapture(event.pointerId);
 	}
 
 	function startPan(event) {
@@ -61,17 +60,16 @@ function inputAttach(app) {
 			return;
 		}
 		if (event.button !== 0 || (!app.paint.brush.texture && !app.paint.brush.height)) return;
+		const point = app.view.toMapPoint(event.clientX, event.clientY, true);
+		if (!point) return;
 		event.preventDefault();
 		capture(event);
 		activePointer = event.pointerId;
 		drawing = true;
 		app.paint.beginStroke();
-		const point = app.view.toMapPoint(event.clientX, event.clientY);
-		if (point) {
-			lastX = point.x;
-			lastY = point.y;
-			app.paint.stamp(point.x, point.y);
-		}
+		lastX = point.x;
+		lastY = point.y;
+		app.paint.stamp(point.x, point.y);
 		positionCursor(event);
 	}
 
@@ -93,7 +91,7 @@ function inputAttach(app) {
 	}
 
 	function release(event) {
-		if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+		if (frame.hasPointerCapture(event.pointerId)) frame.releasePointerCapture(event.pointerId);
 	}
 
 	function handlePointerUp(event) {
@@ -147,13 +145,13 @@ function inputAttach(app) {
 		panPointer = -1;
 	}
 
-	canvas.addEventListener('pointerdown', handlePointerDown);
-	canvas.addEventListener('pointermove', handlePointerMove);
-	canvas.addEventListener('pointerup', handlePointerUp);
-	canvas.addEventListener('pointercancel', handlePointerUp);
-	canvas.addEventListener('pointerleave', hideCursor);
-	canvas.addEventListener('wheel', handleWheel, { passive: false });
-	canvas.addEventListener('contextmenu', function (event) { event.preventDefault(); });
+	frame.addEventListener('pointerdown', handlePointerDown);
+	frame.addEventListener('pointermove', handlePointerMove);
+	frame.addEventListener('pointerup', handlePointerUp);
+	frame.addEventListener('pointercancel', handlePointerUp);
+	frame.addEventListener('pointerleave', hideCursor);
+	frame.addEventListener('wheel', handleWheel, { passive: false });
+	frame.addEventListener('contextmenu', function (event) { event.preventDefault(); });
 	window.addEventListener('keydown', handleKeyDown);
 	window.addEventListener('keyup', handleKeyUp);
 	window.addEventListener('blur', handleBlur);
