@@ -9,7 +9,6 @@ draw (by default both)
 [x] texture : 
 [x] heightmap texture
 
-can load textures from file
 
 
 blend | spread | no blend
@@ -25,4 +24,21 @@ buttons
 think how better
 use shader or some advanced technique or draw from single texture (as transparency mask to show it) or something else
 
+## load textures from file
+
+improve texture loader to be able select multiple textures to load from disk, fill them in list, allow drag-reorder in cells.
+use case: 
+- if textures do not match name/index or want to experiment to change. 
+- if no sand name found then print red 'sand' and user can drag here from same list of loaded textures.
+
+
+## save load
+
+### save/load format
+
+think what format should we use
+maybe we need only heightmap + borders or transparency mask
+
+
+export final image as lossless webP (max compression)
 
