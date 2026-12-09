@@ -36,9 +36,10 @@ use case:
 
 ### save/load format
 
-think what format should we use
-maybe we need only heightmap + borders or transparency mask
+think what should we use. 
+maybe we need only heightmap + transparency masks
 
+.ora (OpenRaster)
 
 export final image as lossless webP (max compression)
 
