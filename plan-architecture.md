@@ -169,4 +169,39 @@ Shortcuts: `1`–`6` biome, `B`/`S`/`N` edge mode, `[`/`]` brush size, `M` smoot
 
 1. **Zoom and pan** — keep the transform in the view and painting in map space; preserve map-resolution export.
 2. **Performance and game export** — measure small and maximum strokes, full redraws, refinement and export on desktop and mobile. Report median and tail latencies before considering larger maps or a GPU renderer. Add per-layer PNGs and a compact runtime weight export as needed; neither is a project format.
-3. **Deferred / low priority: project save/load** — revisit editable project files, imported tile persistence, and new-map size presets after core editing workflows are stable. Define the project format and import history policy then; neither is a prerequisite for editing or PNG export.
+3. **Project save/load** — implement the editable document format below independently of raster export and future map-size presets.
+
+
+## Editable project format
+
+### What belongs in the file
+
+A project stores **elevation and all six material weights**, not a rendered map. Both fields can be painted independently; neither can be derived from the other. A border image or binary transparency mask loses the material identities and soft blends. Even a dominant-biome map plus one opacity channel cannot recover pixels where three or more materials overlap. A heightmap and six lossless weight planes would be sufficient for the terrain, but the packed fields below are simpler to read and validate. Keep heightmap PNGs, masks and other game assets as separate exports.
+
+Also persist Wrap XY, the ordered custom texture library (including unassigned entries), and its assignments to biome slots. The source is the cropped square image used to build the tile, with alpha preserved; the slot-specific procedural backing and seam blend are regenerated with the versioned tile policy. Use the cropped sources, not the original files or paths: the project stays portable offline and does not retain unused full-resolution images. Reset targets the procedural starting island as it does in a new session. Undo/redo, zoom, pan, brush settings and view mode are session state, not project data.
+
+### Version 1 container: `.mappaint`
+
+Use a single binary `Blob`: no zip dependency, no base64 expansion, and no canvas color conversion for numeric fields. All fields are row-major from the top left, with no stride padding.
+
+| Order | Encoding |
+| --- | --- |
+| Header | ASCII `MPNT`, then a little-endian unsigned 32-bit UTF-8 manifest byte length |
+| Manifest | JSON with `version: 1`, `width`, `height`, `wrapXY`, `tileSize`, `tilePolicy: 1`, `textures`, and `slots` |
+| Elevation | `width × height` raw unsigned bytes, one per pixel |
+| Weights | `width × height × 6` raw unsigned bytes, interleaved in `water`, `sand`, `snow`, `forest`, `meadow`, `mountains` order; each pixel sums to 255 |
+| Texture payloads | One PNG per texture entry, concatenated in manifest order |
+
+`textures` is an ordered array of `{id, name, byteLength}` entries. IDs are unique project-local integers; names are display text, not paths. `slots` maps the six canonical biome IDs to a texture ID or `null` for built-in. Several slots may share an ID; reordering the library does not change assignments. PNGs carry straight color and alpha as supported by Canvas; the numeric terrain fields round-trip byte-for-byte. The default terrain payload is 4,300,800 bytes (about 4.1 MiB) before metadata and textures. Start uncompressed; measure typical files before adding a compressed variant.
+
+### Save and open behavior
+
+- **Save Project** captures one coherent snapshot after the current stroke commits, then downloads it. **Open Project** uses a local file picker and replaces the document only after successful validation and confirmation if there are unsaved changes. PNG export remains a separate command.
+- Read the header and bound the manifest before parsing. Reject unsupported versions, dimensions and tile policy; first release accepts only the editor's 960 × 640 map and 256 × 256 texture sources. Check safe lengths and exact file consumption, valid weight sums, slot references, and PNG dimensions before decoding. Use the same limits on both paths: at most 1 MiB manifest, 128 texture entries and 128 MiB total; report an actionable error rather than saving an unreadable file.
+- Decode and stage every asset and both fields before changing editor state. Commit the replacement together, rebuild the texture slots and library, apply Wrap XY, reset undo/redo and navigation, and redraw once. An invalid or canceled open leaves the current map, textures and history intact. Tile policy 1 fixes the procedural defaults and seam rules for version 1; do not silently reinterpret old projects if those rules change.
+
+### Acceptance checks
+
+- Round-trip a map with independent height edits, a transition mixing three or more materials, Wrap XY, reordered textures, shared assignments, an unassigned texture and a built-in slot. Compare both terrain buffers byte-for-byte and verify texture assignment and rendered appearance.
+- Reject truncated files, unknown versions, unsupported map or tile dimensions, invalid weight sums, missing texture IDs and corrupt or oversized assets without modifying the open project.
+- Manually save and reopen under `file://` with no network, verify the loaded map is editable with a fresh undo stack, and verify PNG export still produces the same single map tile.
